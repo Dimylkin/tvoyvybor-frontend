@@ -76,7 +76,7 @@ function Direction({ direction, showSurvey }: { direction: CareerDirection, show
     {showSurvey && Object.entries(direction.questionnaire ?? {}).map(([key, context]) => {
       const comparison = direction.comparison?.[key]
       const scaleOnly = context.high_questions?.length && !context.positive_questions?.length && context.label === 'positive'
-      return <div key={key}>
+      return <div className="career-context" key={key}>
         <p>Опрос · {contextLabels[key] ?? key} — {scaleOnly ? 'предварительный интерес по абсолютной шкале' : signalLabels[context.label]}.</p>
         {comparison && <p>{comparisonLabels[comparison]}</p>}
         {!!context.evidence?.length && <details>
@@ -114,7 +114,7 @@ export function CareerProfile({ profile, openQuest }: { profile: Profile, openQu
   if (card) return <CareerCard card={card} back={() => setSelected(null)} />
 
   const lead = profile.directions.filter(direction => profile.leaders.includes(direction.code)).map(direction => direction.title).join(', ')
-  const headline = lead ? `Стоит присмотреться к этим направлениям — ${lead}.` : {
+  const headline = lead ? `Стоит присмотреться — ${lead}.` : {
     weak: 'Оценённые действия в целом вызвали мало интереса.',
     local: 'Это первые впечатления от отдельных проб.',
     survey: 'Это предварительный ориентир по ответам опроса.',
