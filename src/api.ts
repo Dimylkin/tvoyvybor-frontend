@@ -3,8 +3,52 @@ export interface QuestionnaireQuestion { id: string, format: 'scale' | 'choice' 
 export interface QuestionnaireAttempt { id: number, number: number, catalog_version: number, interpretation_version: number, status: 'in_progress' | 'completed', current_question_id: string, revision: number, answers: Record<string, QuestionnaireAnswer>, started_at: string, completed_at: string | null }
 export interface QuestionnaireHistoryEntry { id: number, number: number, catalog_version: number, completed_at: string | null }
 export interface QuestionnaireState { status: 'not_started' | 'in_progress' | 'completed', current: QuestionnaireAttempt | null, last_completed: QuestionnaireAttempt | null, history?: QuestionnaireHistoryEntry[] }
-export interface CareerContext { label: 'positive' | 'weak' | 'mixed' | 'relative' | 'insufficient', positive_questions?: string[], negative_questions?: string[], neither_questions?: string[] }
-export interface CareerDirection { code: string, title: string, score: number | null, traits: string[], coverage: number, attempted?: number, rated?: number, action_count?: number, sufficient?: boolean, uneven?: boolean, mixed_repeat?: boolean, repeat_support?: boolean, divergent?: boolean, questionnaire?: Record<string, CareerContext>, trials?: { kind: string, score: number | null, observations: { quest_id: number, title: string, activity: string, rating: number, reason: string | null, questionnaire_order?: 'before' | 'after' | null }[] }[] }
+export interface CareerQuestionEvidence {
+  question_id: string
+  title: string
+  text: string
+  format: QuestionnaireQuestion['format']
+  response: string
+}
+export interface CareerContext {
+  label: 'positive' | 'weak' | 'mixed' | 'relative' | 'insufficient'
+  positive_questions?: string[]
+  negative_questions?: string[]
+  neither_questions?: string[]
+  comparative_questions?: string[]
+  choice_questions?: string[]
+  high_questions?: string[]
+  low_questions?: string[]
+  evidence?: CareerQuestionEvidence[]
+}
+export type CareerComparison = 'aligned' | 'divergent' | 'mixed' | 'insufficient'
+export interface CareerObservation {
+  quest_id: number
+  title: string
+  activity: string
+  rating: number
+  reason: string | null
+  questionnaire_order?: 'before' | 'after' | null
+}
+export interface CareerDirection {
+  code: string
+  title: string
+  score: number | null
+  traits: string[]
+  coverage: number
+  attempted?: number
+  rated?: number
+  action_count?: number
+  sufficient?: boolean
+  uneven?: boolean
+  mixed_repeat?: boolean
+  repeat_support?: boolean
+  divergent?: boolean
+  comparison?: Record<string, CareerComparison>
+  questionnaire?: Record<string, CareerContext>
+  quests?: { id: number, title: string, kind: string, completed: boolean, rated: boolean }[]
+  trials?: { kind: string, score: number | null, observations: CareerObservation[], has_main_rating?: boolean, main_actions?: string[] }[]
+}
 export type QuestionnaireResult = QuestionnaireAttempt & { interests?: Record<string, number>, summary?: Record<string, CareerContext>, catalog: QuestionnaireQuestion[] }
 
 export interface GameState {
@@ -182,7 +226,7 @@ export interface ActivityHistory {
   reflection: ActivityReflection | null
 }
 export interface ReflectionV2 { quest_id: number, code: string, rating: number | 'unable' | null, reason: string | null, evidence_event_id: number }
-export interface CareerProfile { version: number, status: 'empty' | 'preliminary' | 'established', conclusion?: string, survey_available?: boolean, rated_quests: number, directions: CareerDirection[], leaders: string[], careers: { code: string, title: string, score: number | null, traits: string[], tasks: string, skills: string[], exercises: string[], represented: boolean, basis?: string, question_contexts?: string[], evidence?: { title: string, activity: string, rating: number }[] }[], survey_results?: { comparative: Record<string, { positive: number, negative: number, evidence: { question_id: string, value: number }[] }>, choices: Record<string, string[]>, absolute: Record<string, { value: number, signals: string[] }> } | null, traits: Record<string, { value: number, questionnaire: number | null, game: number | null, divergent: boolean, evidence: { quest_id: number, title: string, activity: string, rating: number, reason: string | null, recorded_at: string, questionnaire_order: 'before' | 'after' | null }[] }>, reflections: ReflectionV2[], repeat?: Record<string, boolean>, next_step: { quest_id: number | null, title: string, explanation: string } | null }
+export interface CareerProfile { version: number, status: 'empty' | 'preliminary' | 'established', conclusion?: string, survey_available?: boolean, practice_readiness?: { ready: boolean, total_quests: number, completed_quests: number, rated_quests: number }, rated_quests: number, directions: CareerDirection[], leaders: string[], careers: { code: string, title: string, score: number | null, traits: string[], tasks: string, skills: string[], exercises: string[], represented: boolean, basis?: string, preliminary?: boolean, question_evidence?: CareerQuestionEvidence[], question_contexts?: string[], evidence?: CareerObservation[] }[], survey_results?: { comparative: Record<string, { positive: number, negative: number, evidence: { question_id: string, value: number }[] }>, choices: Record<string, string[]>, absolute: Record<string, { value: number, signals: string[] }> } | null, traits: Record<string, { value: number, questionnaire: number | null, game: number | null, divergent: boolean, evidence: { quest_id: number, title: string, activity: string, rating: number, reason: string | null, recorded_at: string, questionnaire_order: 'before' | 'after' | null }[] }>, reflections: ReflectionV2[], repeat?: Record<string, boolean>, next_step: { quest_id: number | null, title: string, explanation: string } | null }
 export interface ActivityProfile {
   career_profile?: CareerProfile
   event_count: number

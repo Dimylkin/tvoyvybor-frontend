@@ -236,3 +236,129 @@ test('final dialogue survives profile failure and can open the report after savi
   fireEvent.click(open)
   assert.equal(opened, true)
 })
+
+test('multi-select disables only unselected options at the limit and saves on exit', async () => {
+  const questions = [{
+    id: 'V4Q16', format: 'choice', text: 'Выбор действия', max_choices: 2,
+    options: ['Один', 'Два', 'Три'].map(label => ({ id: label, label })),
+  }]
+  let attempt = { id: 7, catalog_version: 5, revision: 0, current_question_id: 'V4Q16', answers: {} }
+  let closed = false
+  const api = {
+    questionnaireCapabilities: async () => ({ latest_catalog_version: 5 }),
+    questionnaireState: async () => ({ status: 'in_progress', current: attempt, last_completed: null }),
+    questionnaireCatalog: async () => ({ questions }),
+    saveQuestionnaire: async (_id, _requestId, revision, current_question_id, update) => {
+      attempt = { ...attempt, revision: revision + 1, current_question_id, answers: { [update.question_id]: update.answer } }
+      return attempt
+    },
+  }
+  render(React.createElement(Questionnaire, { api, onClose: () => { closed = true } }))
+  const one = await screen.findByRole('button', { name: 'Один' })
+  const two = screen.getByRole('button', { name: 'Два' })
+  const three = screen.getByRole('button', { name: 'Три' })
+  fireEvent.click(one)
+  fireEvent.click(two)
+  assert.equal(three.disabled, true)
+  assert.equal(one.disabled, false)
+  fireEvent.click(three)
+  assert.equal(one.getAttribute('aria-pressed'), 'true')
+  assert.equal(two.getAttribute('aria-pressed'), 'true')
+  fireEvent.click(one)
+  assert.equal(three.disabled, false)
+  fireEvent.click(three)
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить и выйти' }))
+  await waitFor(() => assert.equal(closed, true))
+  assert.deepEqual(attempt.answers.V4Q16, { status: 'answered', value: ['Два', 'Три'] })
+  cleanup()
+  render(React.createElement(Questionnaire, { api, onClose: noop }))
+  assert.equal((await screen.findByRole('button', { name: 'Два' })).getAttribute('aria-pressed'), 'true')
+  assert.equal(screen.getByRole('button', { name: 'Один' }).disabled, true)
+})
+
+test('questionnaire history renders its own catalogue and retake uses the latest version', async () => {
+  const newest = { id: 2, number: 2, catalog_version: 5, answers: { V4Q01: { status: 'answered', value: 0 } } }
+  const older = { id: 1, number: 1, catalog_version: 4, answers: { V4Q03: { status: 'skipped', value: null } } }
+  const bipolar = { format: 'bipolar', alternatives: [{ label: 'Первая' }, { label: 'Вторая' }] }
+  const questions = [{ ...bipolar, id: 'V4Q01', text: 'Первый вопрос V5' }]
+  const api = {
+    questionnaireCapabilities: async () => ({ latest_catalog_version: 5 }),
+    questionnaireState: async () => ({ status: 'completed', current: null, last_completed: newest, history: [newest, older] }),
+    questionnaireCatalog: async () => ({ questions }),
+    questionnaireResults: async id => id === newest.id ? { ...newest, catalog: questions } : {
+      ...older, catalog: [{ ...bipolar, id: 'V4Q03', text: 'Вопрос из V4' }],
+    },
+    startQuestionnaire: async (_requestId, retake, version) => {
+      assert.equal(retake, true)
+      assert.equal(version, 5)
+      return { id: 3, catalog_version: version, revision: 0, current_question_id: 'V4Q01', answers: {} }
+    },
+  }
+  render(React.createElement(Questionnaire, { api, onClose: noop }))
+  await screen.findByText('Первый вопрос V5')
+  assert.ok(screen.getByText(/Одинаково/))
+  fireEvent.click(screen.getByText('История прохождений'))
+  fireEvent.click(screen.getByRole('button', { name: 'Прохождение 1' }))
+  await screen.findByText('Вопрос из V4')
+  assert.ok(screen.getByText(/Пропущено/))
+  fireEvent.click(screen.getByRole('button', { name: 'Пройти заново' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Начать повторное прохождение' }))
+  await screen.findByRole('heading', { name: 'Первый вопрос V5' })
+})
+
+test('phone profile, web profile, and report share readiness, evidence and career card labels', async () => {
+  const evidence = { question_id: 'V4Q21', title: 'Автоматизация', text: 'Автоматизация', format: 'scale', response: '5 / 5' }
+  const observation = { quest_id: 3, title: 'Маленькая фича', activity: 'Работать над кодом', rating: 2, reason: 'difficulty', questionnaire_order: 'after' }
+  const cards = ['questionnaire', 'practice', 'combined'].map(basis => ({
+    code: basis, title: basis, basis, preliminary: true, score: null, skills: [], exercises: [],
+    evidence: basis === 'questionnaire' ? [] : [observation],
+    question_evidence: basis === 'practice' ? [] : [evidence],
+  }))
+  const traitGroups = {
+    'Что интересно делать': ['Визуализация', 'Исследование пользователей'],
+    'Рабочий подход': ['Организация', 'Планирование', 'Обратная связь'],
+  }
+  const profile = { ...makeProfile(), career_profile: {
+    status: 'preliminary', conclusion: 'local', leaders: [], survey_available: true, reflections: [], traits: {},
+    practice_readiness: { ready: false, total_quests: 6, completed_quests: 4, rated_quests: 5 },
+    directions: [{ code: 'backend', title: 'Backend', score: 2, quests: [{ id: 3, title: 'Маленькая фича', completed: false, rated: true }], trials: [{ observations: [observation] }],
+      comparison: { B: 'divergent' }, questionnaire: { B: { label: 'positive', high_questions: ['V4Q21'], positive_questions: [], evidence: [evidence] } } }],
+    careers: cards,
+    survey_results: { comparative: {}, absolute: {}, choices: Object.fromEntries(
+      ['organization', 'planning', 'visualization', 'feedback', 'user_research', 'software'].map(name => [name, ['V4Q16']])
+    ) },
+  } }
+  const api = { activityProfile: async () => profile, achievements: async () => [], scenarios: async () => [] }
+  for (const element of [
+    React.createElement(QuestProfile, { quests: [], activityProfile: profile }),
+    React.createElement(ProfileScreen, { api }),
+    React.createElement(ResultsScreen, { api }),
+  ]) {
+    render(element)
+    await screen.findByText('Практическая оценка предварительная.')
+    assert.ok(screen.getByText('Завершено 4 из 6 проб. С оценками 5 из 6.'))
+    assert.ok(screen.getByText('Ответы и практические впечатления расходятся.'))
+    assert.ok(screen.getByText(/предварительный интерес по абсолютной шкале/))
+    assert.ok(screen.getByText(/Опрос был позже действия/))
+    for (const [heading, names] of Object.entries(traitGroups)) {
+      const section = screen.getByRole('heading', { name: heading }).closest('section')
+      for (const name of names) assert.match(section.textContent, new RegExp(name))
+    }
+    assert.equal(screen.getAllByText('Предварительный сигнал по одному ответу.').length, 5)
+    assert.doesNotMatch(document.body.textContent, /software/)
+    for (const [basis, explanation] of [
+      ['questionnaire', 'По ответам опроса.'],
+      ['practice', 'По впечатлениям от разных проб.'],
+      ['combined', 'По ответам опроса и практическим впечатлениям.'],
+    ]) {
+      const button = screen.getByRole('button', { name: `${basis} · предварительная гипотеза` })
+      assert.doesNotMatch(button.textContent, /\/ 5/)
+      fireEvent.click(button)
+      assert.ok(screen.getByText(`Предварительная гипотеза. ${explanation}`))
+      if (basis !== 'practice') assert.ok(screen.getByText('Абсолютная оценка — 5 / 5.'))
+      if (basis !== 'questionnaire') assert.ok(screen.getByText(/Работать над кодом — 2 \/ 5/))
+      fireEvent.click(screen.getByRole('button', { name: /К профилю/ }))
+    }
+    cleanup()
+  }
+})

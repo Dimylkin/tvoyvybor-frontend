@@ -10,6 +10,7 @@
 .questionnaire-alternatives strong { display:block; color:var(--lab-accent); font-size:12px; margin-bottom:6px; }
 .questionnaire-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .questionnaire-window .questionnaire-options button { text-align:left; min-height:52px; background:var(--lab-panel); border:1px solid var(--lab-line); color:var(--lab-text); }
+.questionnaire-window .questionnaire-options button:disabled { cursor:not-allowed; }
 .questionnaire-window .questionnaire-options button[aria-pressed="true"] { background:#3a4b75; border-color:#9cafef; }
 .questionnaire-scale { border:0; padding:16px 0; margin:0; display:flex; justify-content:space-between; gap:6px; }
 .questionnaire-scale legend { color:var(--lab-muted); font-size:13px; }
