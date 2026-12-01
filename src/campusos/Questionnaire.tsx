@@ -28,13 +28,11 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
   const [revision, setRevision] = useState(0)
   const [completionPending, setCompletionPending] = useState(false)
   const [confirmRetake, setConfirmRetake] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
   const pending = useRef<{ key: string, id: string } | null>(null)
   const opId = (key: string) => { if (pending.current?.key !== key) pending.current = { key, id: crypto.randomUUID() }; return pending.current.id }
 
-  useEffect(() => {
-    const origin = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    return () => { origin?.focus() }
-  }, [])
+  useEffect(() => { dialog.current?.focus() }, [])
   useEffect(() => {
     let active = true
     async function load() {
@@ -114,7 +112,7 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
     const next = selected ? chosen.filter(value => value !== id) : limit === 1 ? [id] : [...chosen, id]
     setAnswer(next.length ? { status: 'answered', value: next } : null)
   }
-  return <div className="questionnaire-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label="Знакомство с интересами"><section className="panel task-window questionnaire-window">
+  return <div ref={dialog} tabIndex={-1} className="questionnaire-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label="Знакомство с интересами"><section className="panel task-window questionnaire-window">
     <header className="task-header"><h2>Знакомство с интересами</h2>{question && <span>{index + 1} из {questions.length}</span>}</header>
     <div className="questionnaire-body task-body">
       {error && <p role="alert">{error} {!state && <button type="button" onClick={() => setRevision(v => v + 1)}>Повторить</button>}{completionPending && <button type="button" disabled={busy} onClick={() => void retryFinish()}>Повторить завершение</button>}{state && error.includes('изменилось') && <button type="button" onClick={() => setRevision(v => v + 1)}>Загрузить актуальное состояние</button>}</p>}

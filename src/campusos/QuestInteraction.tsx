@@ -119,19 +119,15 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   const [reflectionItem, setReflectionItem] = useState<ActivityHistory | null>(null)
   const [reflectionProfile, setReflectionProfile] = useState<CareerProfile | null>(null)
   const [reflectionDone, setReflectionDone] = useState(false)
-  const [newReflectionOffer, setNewReflectionOffer] = useState(false)
   const [newReflectionOpen, setNewReflectionOpen] = useState(false)
   const [reflectionLoading, setReflectionLoading] = useState(false)
-  const [reflectionError, setReflectionError] = useState('')
-  const [reflectionBusy, setReflectionBusy] = useState(false)
-  const reflectionLock = useRef(false)
   const [reflectionLoadError, setReflectionLoadError] = useState(false)
   const [reflectionRevision, setReflectionRevision] = useState(0)
   useEffect(() => {
     if (reflectionQuest === null || typeof api.activityProfile !== 'function') return
     let active = true
-    setReflectionLoading(true); setReflectionError(''); setReflectionLoadError(false)
-    api.activityProfile().then(p => { if (active) { setReflectionItem(p.history.find(h => h.quest_id === reflectionQuest) ?? null); setReflectionProfile(p.career_profile ?? null) } }).catch(() => { if (active) { setReflectionError('Не удалось загрузить вопрос.'); setReflectionLoadError(true) } }).finally(() => { if (active) setReflectionLoading(false) })
+    setReflectionLoading(true); setReflectionLoadError(false)
+    api.activityProfile().then(p => { if (active) { setReflectionItem(p.history.find(h => h.quest_id === reflectionQuest) ?? null); setReflectionProfile(p.career_profile ?? null) } }).catch(() => { if (active) setReflectionLoadError(true) }).finally(() => { if (active) setReflectionLoading(false) })
     return () => { active = false }
   }, [api, reflectionQuest, reflectionRevision])
   const [reactionLine, setReactionLine] = useState<{ value: string, text: string } | null>(null)
@@ -140,25 +136,9 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   if (topics) return <Dialogue location={location} onClose={close} onBack={quest?.gameplay ? () => setTopics(false) : undefined} />
   const invoke = (action: string, payload?: Record<string, unknown>) => { void send(action, payload).catch(() => {}) }
   const alternatives = active.length > 1 ? active.filter(q => q.id !== quest?.id).map(q => ({ text: `Продолжить «${q.title}»`, select: () => setSelectedId(q.id) })) : []
-  const saveReflection = (response: 'repeat' | 'unsure', activityCode: string | null) => {
-    if (reflectionQuest === null || reflectionLock.current) return
-    const payload = { response, activity_code: activityCode, barrier: null }
-    const key = `reflection:${userId}:${reflectionQuest}:${JSON.stringify(payload)}`
-    const requestId = pendingQuestRequestIds.get(key) ?? storedRequestId(key) ?? crypto.randomUUID()
-    pendingQuestRequestIds.set(key, requestId); storeRequestId(key, requestId)
-    reflectionLock.current = true; setReflectionBusy(true); setReflectionError('')
-    void api.reflectQuest(reflectionQuest, requestId, payload).then(() => {
-      clearRequestId(key); setReflectionDone(true)
-    }).catch(() => setReflectionError('Не удалось сохранить впечатление. Попробуй ещё раз.')).finally(() => { reflectionLock.current = false; setReflectionBusy(false) })
-  }
-  if (newReflectionOffer && !reflectionDone) {
+  if (!reflectionDone && reflectionQuest !== null) {
     if (newReflectionOpen && reflectionItem) return <div className="modal-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label="Впечатления"><section className="panel task-window"><ActivityReflectionV2 api={api} item={reflectionItem} existing={reflectionProfile?.reflections} existingRepeat={reflectionProfile?.repeat?.[reflectionItem.quest_id] ?? null} onSaved={async () => {}} onClose={() => { setReflectionDone(true); setNewReflectionOpen(false) }} /></section></div>
     return <Dialogue location={location} onClose={close} scene={{ text: reflectionLoading ? 'Загружаю действия…' : reflectionLoadError ? 'Не удалось загрузить действия. Дело уже завершено.' : 'Хочешь поделиться впечатлениями от действий?', emotion: 'thinking', choices: [...(!reflectionLoading && reflectionItem?.activities.length ? [{ text: 'Поделиться впечатлениями', select: () => setNewReflectionOpen(true) }] : []), ...(reflectionLoadError ? [{ text: 'Повторить загрузку', select: () => setReflectionRevision(v => v + 1) }] : []), { text: 'Позже', select: () => setReflectionDone(true) }] }} />
-  }
-  if (farewell && !reflectionDone && reflectionQuest !== null) {
-    if (reflectionLoading) return <Dialogue location={location} onClose={close} scene={{ text: 'Подожди, загружаю вопрос о твоём впечатлении…', choices: [{ text: 'Пропустить вопрос', select: () => setReflectionDone(true) }] }} />
-    if (reflectionLoadError) return <Dialogue location={location} onClose={close} scene={{ text: 'Не удалось загрузить вопрос о впечатлении.', error: reflectionError, choices: [{ text: 'Повторить', select: () => setReflectionRevision(v => v + 1) }, { text: 'Пропустить вопрос', select: () => setReflectionDone(true) }] }} />
-    if (reflectionItem?.activities.length) return <Dialogue location={location} onClose={close} scene={{ text: 'Какое действие тебе хотелось бы попробовать ещё раз?', emotion: 'thinking', busy: reflectionBusy, error: reflectionError, choices: [...reflectionItem.activities.map(activity => ({ text: activity.label, select: () => saveReflection('repeat', activity.code) })), { text: 'Пока не знаю', select: () => saveReflection('unsure', null) }, { text: 'Пропустить вопрос', select: () => setReflectionDone(true) }] }} />
   }
   if (farewell) return <Dialogue location={location} onClose={close} scene={{ ...farewell, choices: [{ text: 'До встречи!', select: close }], advance: close }} />
   if (deferred) return <Dialogue location={location} onClose={close} scene={{ text: 'Эх… ладно. Если передумаешь — я здесь.', emotion: 'sad', choices: [{ text: 'До встречи!', select: close }], advance: close }} />
@@ -176,7 +156,16 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   if (!quest?.gameplay) return <Dialogue location={location} onClose={close} />
   const state = quest.gameplay.state
   const kind = quest.gameplay.kind
-  const finishWithoutReaction = () => { void send('finish').then(() => { setFarewell({ text: 'Спасибо за работу! К впечатлениям можно вернуться позже.', emotion: 'friendly' }); if (typeof api.activityProfile === 'function') { setReflectionQuest(quest.id); setReflectionLoading(true); setNewReflectionOffer(true) } }).catch(() => {}) }
+  const finish = (reaction?: string) => send('finish').then(() => {
+    const mood = reaction === 'not-mine' ? 'negative' : reaction === 'enough' ? 'neutral' : 'positive'
+    setFarewell(reaction
+      ? { text: finalReactions[kind][mood], emotion: mood === 'negative' ? 'sad' : mood === 'neutral' ? 'thinking' : 'friendly' }
+      : { text: 'Спасибо за работу! К впечатлениям можно вернуться позже.', emotion: 'friendly' })
+    if (typeof api.activityProfile === 'function') {
+      setReflectionQuest(quest.id)
+      setReflectionLoading(true)
+    }
+  }).catch(() => {})
   if (state.stage === 'intro' || state.stage === 'return') {
     const intro = state.stage === 'intro'
     const lines = intro ? introductions[kind] : debriefs[kind]
@@ -194,15 +183,15 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
         { text: 'Не, давай потом.', select: () => { void send('intro-defer').then(() => setDeferred(true)).catch(() => {}) } },
       ] }} />
     }
-    if (!intro && line === lines.length - 1) return <Dialogue location={location} onClose={close} scene={{ ...current, busy, error, choices: [{ text: 'Завершить дело', select: () => { void send('report').then(finishWithoutReaction).catch(() => {}) } }] }} />
+    if (!intro && line === lines.length - 1) return <Dialogue location={location} onClose={close} scene={{ ...current, busy, error, choices: [{ text: 'Завершить дело', select: () => { void send('report').then(() => finish()).catch(() => {}) } }] }} />
     if (intro && line === lines.length - 1) return <Dialogue location={location} onClose={close} scene={{ ...current, busy, error, choices: [{ text: 'Пойду посмотрю.', select: () => { void send('intro-complete').then(close).catch(() => {}) } }] }} />
     const next = lines[line + 1]
     const advance = () => invoke(next ? intro ? 'intro-line' : 'dialogue-line' : intro ? 'intro-complete' : 'report', next ? { value: String(line + 1), ...(!intro ? { key: 'debrief' } : {}) } : {})
     return <Dialogue location={location} onClose={close} scene={{ ...current, busy, error, advance: next?.speaker === 'player' && current.speaker !== 'player' ? undefined : advance, choices: next?.speaker === 'player' && current.speaker !== 'player' ? [{ text: next.text, select: advance }] : [], canExit: line === 0 }} />
   }
   if (state.stage === 'result') {
-    if (reactionLine) return <Dialogue location={location} onClose={close} scene={{ text: reactionLine.text, speaker: 'player', busy, error, choices: [], advance: () => { void send('react', { value: reactionLine.value }).then(() => { if (reactionLine.value !== 'not-mine' && typeof api.activityProfile === 'function') { setReflectionLoading(true); setReflectionQuest(quest.id) } setFarewell({ text: finalReactions[kind][reactionLine.value === 'not-mine' ? 'negative' : reactionLine.value === 'enough' ? 'neutral' : 'positive'], emotion: reactionLine.value === 'not-mine' ? 'sad' : reactionLine.value === 'enough' ? 'thinking' : 'friendly' }) }).catch(() => {}) } }} />
-    return <Dialogue location={location} onClose={close} scene={{ text: interestQuestions[kind], emotion: 'thinking', busy, error, choices: [...interestChoices.map(([value, text]) => ({ text, select: () => setReactionLine({ value, text }) })), { text: 'Пока не хочу отвечать', select: finishWithoutReaction }] }} />
+    if (reactionLine) return <Dialogue location={location} onClose={close} scene={{ text: reactionLine.text, speaker: 'player', busy, error, choices: [], advance: () => { void finish(reactionLine.value) } }} />
+    return <Dialogue location={location} onClose={close} scene={{ text: interestQuestions[kind], emotion: 'thinking', busy, error, choices: [...interestChoices.map(([value, text]) => ({ text, select: () => setReactionLine({ value, text }) })), { text: 'Пока не хочу отвечать', select: () => { void finish() } }] }} />
   }
   return <Dialogue location={location} onClose={close} scene={{ text: 'Ну как, есть новости? Я пока здесь.', emotion: 'thinking', canExit: true, choices: [{ text: 'Пойду пробовать', select: close }, { text: 'Поговорим о профессии', select: () => setTopics(true) }, ...alternatives] }} />
 }

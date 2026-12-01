@@ -252,6 +252,36 @@ test('opening phone preserves the building scene and allows keyboard navigation'
   assert.equal(screen.getByLabelText('Игровая сцена'), scene)
 })
 
+test('Escape during the questionnaire preserves the phone screen and restores launcher focus', async () => {
+  localStorage.setItem('tvoyvybor.accessToken', 'saved-token')
+  window.location.hash = '/hub'
+  mockApi()
+  const fallback = globalThis.fetch
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), 'http://localhost:5173').pathname
+    if (path === '/api/activity-profile') return Response.json({ history: [], groups: [], insights: [], careers: [] })
+    if (path === '/api/questionnaire/capabilities') return Response.json({ latest_catalog_version: 5 })
+    if (path === '/api/questionnaire/state') return Response.json({ status: 'not_started', current: null, last_completed: null })
+    if (path === '/api/questionnaire/catalog') return Response.json({ version: 5, questions: [] })
+    return fallback(input, init)
+  }
+  render(React.createElement(App))
+  await screen.findByLabelText('Игровой кампус')
+  fireEvent.keyDown(window, { key: 'Tab' })
+  fireEvent.click(screen.getByRole('button', { name: 'Профиль' }))
+  const launcher = screen.getByRole('button', { name: 'Опрос об интересах' })
+  launcher.focus()
+  fireEvent.click(launcher)
+  const questionnaire = screen.getByRole('dialog', { name: 'Знакомство с интересами' })
+  assert.equal(document.activeElement, questionnaire)
+  fireEvent.keyDown(window, { key: 'Escape' })
+  assert.equal(screen.getByRole('dialog', { name: 'Знакомство с интересами' }), questionnaire)
+  fireEvent.click(await screen.findByRole('button', { name: 'Вернуться в кампус' }))
+  assert.equal(screen.getByRole('button', { name: 'Опрос об интересах' }), launcher)
+  assert.equal(document.activeElement, launcher)
+  assert.ok(screen.getByRole('dialog', { name: 'CampusOS' }))
+})
+
 test('dialogue separates player speech from choices and returns to the topic menu', async () => {
   const { worldLocations } = await vite.ssrLoadModule('/src/world.ts')
   let closed = 0
