@@ -184,6 +184,7 @@ export interface FinalReportDirection {
 }
 
 export interface FinalReport {
+  career_profile?: CareerProfile
   event_count: number
   completed_task_count: number
   directions: FinalReportDirection[]
@@ -298,10 +299,10 @@ export class ApiClient {
   private readonly getToken: () => string | null
   private readonly onUnauthorized: () => void
   private readonly fetchImpl: typeof fetch
-  private profileCache: Promise<ActivityProfile> | null = null
+  private profileRequest: Promise<ActivityProfile> | null = null
   private profileGeneration = 0
   private profileToken: string | null = null
-  private invalidateProfile() { this.profileGeneration++; this.profileCache = null }
+  private invalidateProfile() { this.profileGeneration++; this.profileRequest = null }
   constructor(
     baseUrl: string,
     getToken: () => string | null,
@@ -365,8 +366,16 @@ export class ApiClient {
   async questAction(id: number, requestId: string, action: string, payload: Record<string, unknown> = {}): Promise<GameActionResult> { const result = await this.request<GameActionResult>(`/quests/${id}/actions`, { method: 'POST', body: JSON.stringify({ request_id: requestId, action, payload }) }); if (action !== 'engage') this.invalidateProfile(); return result }
   quests(): Promise<Quest[]> { return this.request('/quests') }
   offerQuest(id: number, npcId: string): Promise<Quest> { return this.request(`/quests/${id}/offer`, { method: 'POST', body: JSON.stringify({ npc_id: npcId }) }) }
-  acceptQuest(id: number): Promise<Quest> { return this.request(`/quests/${id}/accept`, { method: 'POST' }) }
-  abandonQuest(id: number): Promise<Quest> { return this.request(`/quests/${id}/abandon`, { method: 'POST' }) }
+  async acceptQuest(id: number): Promise<Quest> {
+    const quest = await this.request<Quest>(`/quests/${id}/accept`, { method: 'POST' })
+    this.invalidateProfile()
+    return quest
+  }
+  async abandonQuest(id: number): Promise<Quest> {
+    const quest = await this.request<Quest>(`/quests/${id}/abandon`, { method: 'POST' })
+    this.invalidateProfile()
+    return quest
+  }
   trackQuest(id: number | null): Promise<{ quest_id: number | null }> { return this.request('/quests/tracked', { method: 'PUT', body: JSON.stringify({ quest_id: id }) }) }
   terminal(requestId: string): Promise<{ log: string, port: number }> { return this.request('/game/backend-terminal', { method: 'POST', body: JSON.stringify({ request_id: requestId }) }) }
   interact(requestId: string, eventType: string, targetKey: string, payload: Record<string, unknown> = {}): Promise<InteractionResult> { return this.request('/game/interactions', { method: 'POST', body: JSON.stringify({ request_id: requestId, event_type: eventType, target_key: targetKey, payload }) }) }
@@ -393,11 +402,23 @@ export class ApiClient {
   activityProfile(): Promise<ActivityProfile> {
     const token = this.getToken()
     if (token !== this.profileToken) { this.profileToken = token; this.invalidateProfile() }
-    if (!this.profileCache) {
-      const generation = this.profileGeneration
-      this.profileCache = this.request<ActivityProfile>('/activity-profile').then(value => generation === this.profileGeneration ? value : this.activityProfile()).catch(error => { if (generation !== this.profileGeneration) return this.activityProfile(); this.profileCache = null; throw error })
-    }
-    return this.profileCache
+    if (this.profileRequest) return this.profileRequest
+
+    const generation = this.profileGeneration
+    const isCurrent = () => generation === this.profileGeneration && token === this.getToken()
+    const request = this.request<ActivityProfile>('/activity-profile')
+      .then(
+        value => isCurrent() ? value : this.activityProfile(),
+        error => {
+          if (!isCurrent()) return this.activityProfile()
+          throw error
+        },
+      )
+      .finally(() => {
+        if (this.profileRequest === request) this.profileRequest = null
+      })
+    this.profileRequest = request
+    return request
   }
   async reflectQuestV2(id: number, requestId: string, changes: { code: string, rating: number | 'unable' | null, reason: string | null }[], repeat: boolean | null, clearRepeat = false): Promise<unknown> { const result = await this.request(`/quests/${id}/reflection-v2`, { method: 'PUT', body: JSON.stringify({ request_id: requestId, changes, repeat, ...(clearRepeat ? { clear_repeat: true } : {}) }) }); this.invalidateProfile(); return result }
   async reflectQuest(id: number, requestId: string, reflection: ActivityReflection): Promise<ActivityReflection> { const result = await this.request<ActivityReflection>(`/quests/${id}/reflection`, { method: 'POST', body: JSON.stringify({ request_id: requestId, ...reflection }) }); this.invalidateProfile(); return result }
