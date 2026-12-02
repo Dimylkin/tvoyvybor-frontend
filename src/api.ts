@@ -114,6 +114,11 @@ export interface Quest {
   gameplay?: { kind: string, state: GameState } | null
 }
 
+export async function acceptOfferedQuest(api: ApiClient, quest: Quest): Promise<Quest> {
+  await api.offerQuest(quest.id, quest.giver_npc_id)
+  return api.acceptQuest(quest.id)
+}
+
 export interface InteractionResult {
   accepted: boolean
   changes: { quest_id: number, objective_id: number, objective_completed: boolean, quest_completed: boolean }[]

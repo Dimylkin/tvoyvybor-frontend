@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Achievement, ApiClient, GameActionResult, Quest } from '../api'
+import { acceptOfferedQuest } from '../api'
 import { Dialogue } from '../Dialogue'
 import { isTopModal, useModalTab } from '../useModalTab'
 import { ActivityReflectionV2 } from './ActivityReflectionV2'
@@ -70,16 +71,19 @@ const interestChoices = [['more', 'Я бы ещё покопался в этом
 
 const smallTalk = {
   analytics: {
+    npcId: 'anna',
     prompt: 'Привет. Осваиваешься?',
     replies: ['Да, понемногу.', 'Пока разбираюсь.', 'Да. Тут гораздо больше всего, чем я ожидал.'],
     reactions: ['Хорошо. Если цифры начнут вести себя подозрительно — зови.', 'Понимаю. Я обычно начинаю с уточнения: что именно пока непонятно?', 'Это наблюдение или уже гипотеза? Ладно, пока просто освоимся.'],
   },
   backend: {
+    npcId: 'boris',
     prompt: 'Привет. Уже успел заглянуть в серверную?',
     replies: ['Пока только осматриваюсь.', 'Да. Логи выглядят почти дружелюбно.', 'Ещё нет. С чего тут обычно начинают?'],
     reactions: ['Нормальный порядок. Сначала понять, где стоишь, потом трогать прод.', '«Почти» — хорошая оценка для логов. Рад, что познакомились.', 'С простого вопроса и спокойного взгляда на систему. Пойдём без героизма.'],
   },
   frontend: {
+    npcId: 'frontina',
     prompt: 'Привет! Как тебе кампус — уже нашёл что-нибудь красивое?',
     replies: ['Пока осматриваюсь.', 'Нашёл. Теперь хочется поправить пару отступов.', 'Пока больше смотрю, чем трогаю.'],
     reactions: ['Отличный первый шаг. Сначала композиция, потом пиксели.', 'Вот так и начинается: «пара отступов» — и внезапно новый макет.', 'Тоже хороший режим. Интерфейс сначала стоит рассмотреть целиком.'],
@@ -108,8 +112,12 @@ function HintPanel({ kind, count, expanded, onToggle, onAsk, busy }: { kind: str
 }
 
 export function QuestConversation({ api, quests, location, close, reload, onAwards, userId }: Common & { quests: Quest[], location: WorldLocation }) {
+  const greeting = smallTalk[location.slug as keyof typeof smallTalk] ?? smallTalk.analytics
   const active = quests.filter(q => q.status === 'active')
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  const acceptingLock = useRef(false)
+  const [accepting, setAccepting] = useState(false)
+  const [acceptanceError, setAcceptanceError] = useState<{ quest: Quest, message: string } | null>(null)
   const [topics, setTopics] = useState(false)
   const [greeted, setGreeted] = useState(false)
   const [greetingReply, setGreetingReply] = useState<string | null>(null)
@@ -137,8 +145,26 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   }, [api, reflectionQuest, reflectionRevision])
   const [reactionLine, setReactionLine] = useState<{ value: string, text: string } | null>(null)
   const quest = active.find(q => q.id === selectedId) ?? active.find(q => q.tracked) ?? active[0]
+  const availableTrials = quest ? [] : quests.filter(q => q.gameplay && q.giver_npc_id === greeting.npcId && q.category === 'professional' && (q.status === 'available' || q.status === 'abandoned'))
   const { send, busy, error } = useQuestAction(api, quest, reload, onAwards, userId)
-  if (topics) return <Dialogue location={location} onClose={close} onBack={quest?.gameplay ? () => setTopics(false) : undefined} />
+  async function acceptTrial(trial: Quest) {
+    if (acceptingLock.current) return
+    acceptingLock.current = true
+    setAccepting(true)
+    setAcceptanceError(null)
+    try {
+      await acceptOfferedQuest(api, trial)
+      await reload()
+      setSelectedId(trial.id)
+      setGreetingReply(null)
+    } catch (cause) {
+      setAcceptanceError({ quest: trial, message: cause instanceof Error ? cause.message : 'Не удалось принять дело. Попробуйте ещё раз.' })
+    } finally {
+      acceptingLock.current = false
+      setAccepting(false)
+    }
+  }
+  if (topics) return <Dialogue location={location} onClose={close} onBack={quest?.gameplay || availableTrials.length ? () => setTopics(false) : undefined} />
   const invoke = (action: string, payload?: Record<string, unknown>) => { void send(action, payload).catch(() => {}) }
   const alternatives = active.length > 1 ? active.filter(q => q.id !== quest?.id).map(q => ({ text: `Продолжить «${q.title}»`, select: () => setSelectedId(q.id) })) : []
   if (!reflectionDone && reflectionQuest !== null) {
@@ -148,15 +174,16 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   if (farewell) return <Dialogue location={location} onClose={close} scene={{ ...farewell, choices: [{ text: 'До встречи!', select: close }], advance: close }} />
   if (deferred) return <Dialogue location={location} onClose={close} scene={{ text: 'Эх… ладно. Если передумаешь — я здесь.', emotion: 'sad', choices: [{ text: 'До встречи!', select: close }], advance: close }} />
   if (!greeted && (!quest?.gameplay || quest.gameplay.state.stage === 'intro' && !quest.gameplay.state.intro_line)) {
-    const greeting = smallTalk[location.slug as keyof typeof smallTalk] ?? smallTalk.analytics
     if (greetingReply) return <Dialogue location={location} onClose={close} scene={{ text: greetingReply, speaker: 'player', choices: [], advance: () => setGreeted(true) }} />
     return <Dialogue location={location} onClose={close} scene={{ text: greeting.prompt, emotion: 'friendly', canExit: true, choices: greeting.replies.map((text, index) => ({ text, select: () => { setGreetingReply(text); setGreetingReplyIndex(index) } })) }} />
   }
   if (greetingReply && greeted) {
-    const greeting = smallTalk[location.slug as keyof typeof smallTalk] ?? smallTalk.analytics
     const reaction = greeting.reactions[greetingReplyIndex ?? 0]
     const next = quest?.gameplay?.state.stage === 'intro' ? 'К делу' : 'Выбрать тему'
-    return <Dialogue location={location} onClose={close} scene={{ text: reaction, emotion: 'thinking', canExit: true, choices: [{ text: next, select: () => { setGreetingReply(null); if (!quest?.gameplay) setTopics(true) } }] }} />
+    const choices = availableTrials.map(trial => ({ text: `Принять «${trial.title}»`, select: () => { void acceptTrial(trial) } }))
+    if (acceptanceError) choices.unshift({ text: 'Повторить', select: () => { void acceptTrial(acceptanceError.quest) } })
+    choices.push({ text: next, select: () => { if (quest?.gameplay) setGreetingReply(null); else setTopics(true) } })
+    return <Dialogue location={location} onClose={close} scene={{ text: availableTrials.length ? `${reaction} Хочешь взять дело?` : reaction, emotion: 'thinking', canExit: !accepting, busy: accepting, error: acceptanceError?.message, choices }} />
   }
   if (!quest?.gameplay) return <Dialogue location={location} onClose={close} />
   const state = quest.gameplay.state
@@ -223,7 +250,7 @@ export function QuestInteraction({ api, quest, close, reload, onAwards, userId, 
     <header className="task-header"><div><span className="eyebrow">CAMPUS LAB / {quest?.location_slug.toUpperCase()}</span><h2>{target === 'server' ? 'Серверная стойка' : quest?.title ?? 'Рабочая станция'}</h2></div><div className="task-header-actions">{target === 'terminal' && state?.stage === 'mini-game' && quest?.gameplay?.kind !== 'code' && <HintPanel kind={quest?.gameplay?.kind ?? ''} count={state.hints} expanded={help} onToggle={() => setHelp(value => !value)} onAsk={() => invoke('hint')} busy={busy} />}<button type="button" onClick={close}>Закрыть станцию</button></div></header>
     <div className="task-body">
     {alternatives.length > 1 && <nav className="task-tabs" aria-label="Открыть задание">{alternatives.map(q => <button key={q.id} type="button" aria-pressed={q.id === quest?.id} onClick={() => selectQuest?.(q.id)}>{q.title}</button>)}</nav>}
-    {!quest || !state ? <p>Выберите дело в телефоне → «Задачи» → «Начать задание».</p> : state.stage === 'intro' ? <p>Сначала поговорите с наставником: {quest.giver_npc_id === 'boris' ? 'Борисом' : quest.giver_npc_id === 'frontina' ? 'Фронтиной' : 'Анной'}.</p> : target === 'server' && quest.gameplay?.kind !== 'diagnosis' ? <><h3 className="task-success">API ● ONLINE</h3><p>Сервисы работают. Задача с функцией открывается на терминале за центральным столом.</p></> : target === 'server' ? <><h3 className={state.success ? 'task-success' : 'error'}>API {state.success ? '● ONLINE' : '● ERROR'}</h3><p>DATABASE ● ONLINE · CACHE ● ONLINE</p><p>{state.success ? 'Запросы снова проходят, индикатор зелёный.' : 'Красный индикатор только у API. За центральным столом терминал: там можно сравнить состояние сервисов и журнал.'}</p></> : state.stage === 'interaction' ? <><p>Инструменты готовы. Можно возвращаться к исследованию позже.</p><button type="button" disabled={busy} onClick={() => invoke('open')}>Начать работу на станции</button></> : <>
+    {!quest || !state ? <p>Возьмите дело у наставника в корпусе или в «Задачах» на телефоне.</p> : state.stage === 'intro' ? <p>Сначала поговорите с наставником: {quest.giver_npc_id === 'boris' ? 'Борисом' : quest.giver_npc_id === 'frontina' ? 'Фронтиной' : 'Анной'}.</p> : target === 'server' && quest.gameplay?.kind !== 'diagnosis' ? <><h3 className="task-success">API ● ONLINE</h3><p>Сервисы работают. Задача с функцией открывается на терминале за центральным столом.</p></> : target === 'server' ? <><h3 className={state.success ? 'task-success' : 'error'}>API {state.success ? '● ONLINE' : '● ERROR'}</h3><p>DATABASE ● ONLINE · CACHE ● ONLINE</p><p>{state.success ? 'Запросы снова проходят, индикатор зелёный.' : 'Красный индикатор только у API. За центральным столом терминал: там можно сравнить состояние сервисов и журнал.'}</p></> : state.stage === 'interaction' ? <><p>Инструменты готовы. Можно возвращаться к исследованию позже.</p><button type="button" disabled={busy} onClick={() => invoke('open')}>Начать работу на станции</button></> : <>
       {state.stage === 'return' ? <QuestCompleteBanner npc={quest.giver_npc_id === 'boris' ? 'Борису Бэкендовичу' : quest.giver_npc_id === 'frontina' ? 'Фронтине Пиксельевне' : 'Анне Литиковой'} /> : <div className="task-stage"><span>Исследование → гипотеза → проверка</span></div>}
       {(state.stage === 'mini-game' || state.stage === 'return') && <fieldset className="task-workspace">{quest.gameplay?.kind === 'diagnosis' || quest.gameplay?.kind === 'code' ? <BackendGame userId={userId} quest={quest} send={send} busy={busy} /> : quest.gameplay?.kind === 'responsive' || quest.gameplay?.kind === 'ux' ? <FrontendGame userId={userId} quest={quest} send={send} busy={busy} /> : <AnalyticsGame quest={quest} send={send} busy={busy} />}</fieldset>}
       {state.stage === 'result' && <p>Наставник ждёт ваше впечатление. Вернитесь к нему.</p>}

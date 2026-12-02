@@ -158,7 +158,7 @@ for (const status of Object.keys(labels)) {
     fireEvent.click(screen.getByRole('button', { name: /Покажи темы/ }))
     fireEvent.click(screen.getByText('Подвести итоги'))
     fireEvent.click(screen.getByRole('button', { name: /Пока не знаю/ }))
-    assert.match(document.body.textContent, /Подробности и следующая проба/)
+    assert.match(document.body.textContent, /следующий шаг в разделе «Что попробовать дальше»/)
     assert.doesNotMatch(document.body.textContent, new RegExp(labels[status].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     assert.doesNotMatch(document.body.textContent, /В «Пятничном релизе» ты искал причину сбоя/)
   })

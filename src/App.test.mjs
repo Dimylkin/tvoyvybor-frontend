@@ -628,6 +628,61 @@ test('phone only starts a quest after explicit action and then directs the playe
   assert.equal(screen.queryByRole('button', { name: 'Начать задание' }), null)
 })
 
+test('each professional NPC offers its own trials, retries a rejection and opens the accepted intro', async () => {
+  const { QuestConversation } = await vite.ssrLoadModule('/src/campusos/QuestInteraction.tsx')
+  const { locationFor } = await vite.ssrLoadModule('/src/world.ts')
+  const { introductions } = await vite.ssrLoadModule('/src/campusos/questContent.ts')
+  const mentors = [
+    ['backend', 'boris', 'diagnosis', 'Пока только осматриваюсь.'],
+    ['frontend', 'frontina', 'responsive', 'Пока осматриваюсь.'],
+    ['analytics', 'anna', 'interview', 'Да, понемногу.'],
+  ]
+  for (const [locationSlug, npcId, kind, reply] of mentors) {
+    const trial = { ...gameQuest(kind, { stage: 'intro', intro_line: 0 }), category: 'professional', location_slug: locationSlug, giver_npc_id: npcId, status: 'available', accepted_at: null }
+    const secondTrial = { ...trial, id: 21, title: 'Вторая проба', status: 'abandoned' }
+    const foreignTrial = { ...trial, id: 22, title: 'Проба другого наставника', giver_npc_id: 'someone-else' }
+    const lockedTrial = { ...trial, id: 23, title: 'Закрытая проба', status: 'locked' }
+    let quests = [trial, secondTrial, foreignTrial, lockedTrial]
+    const calls = []
+    const refusal = 'Сначала завершите дело этого наставника: Другая задача'
+    let rejectFirstAcceptance = locationSlug === 'backend'
+    const api = {
+      offerQuest: async (id, giver) => { calls.push(['offer', id, giver]) },
+      acceptQuest: async id => {
+        calls.push(['accept', id])
+        if (rejectFirstAcceptance) {
+          rejectFirstAcceptance = false
+          throw new Error(refusal)
+        }
+        quests = quests.map(quest => quest.id === id ? { ...quest, status: 'active' } : quest)
+      },
+    }
+    const props = { api, location: locationFor(locationSlug), close: () => {}, userId: 1, onAwards: () => {} }
+    const reload = async () => {
+      calls.push(['reload'])
+      view.rerender(React.createElement(QuestConversation, { ...props, quests, reload }))
+    }
+    const view = render(React.createElement(QuestConversation, { ...props, quests, reload }))
+    fireEvent.click(screen.getByText(reply))
+    fireEvent.keyDown(window, { key: 'Enter' })
+    assert.equal(screen.getAllByRole('button', { name: /Принять/ }).length, 2)
+    assert.deepEqual(calls, [])
+    fireEvent.click(screen.getByText('Выбрать тему'))
+    fireEvent.click(screen.getByText('К основному разговору'))
+    fireEvent.click(screen.getByText('Принять «Вторая проба»'))
+    if (locationSlug === 'backend') {
+      assert.equal((await screen.findByRole('alert')).textContent, refusal)
+      assert.deepEqual(calls.splice(0), [['offer', secondTrial.id, npcId], ['accept', secondTrial.id]])
+      fireEvent.click(screen.getByText('Повторить'))
+    }
+    await screen.findByText(introductions[kind][0].text)
+    assert.deepEqual(calls, [['offer', secondTrial.id, npcId], ['accept', secondTrial.id], ['reload']])
+    assert.equal(screen.queryByRole('alert'), null)
+    assert.equal(screen.queryByRole('button', { name: /Принять/ }), null)
+    view.unmount()
+  }
+})
+
 test('NPC automatically resumes the accepted quest intro and persists each spoken line', async () => {
   const { QuestConversation } = await vite.ssrLoadModule('/src/campusos/QuestInteraction.tsx')
   const { locationFor } = await vite.ssrLoadModule('/src/world.ts')
