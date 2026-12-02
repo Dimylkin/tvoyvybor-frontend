@@ -8,7 +8,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5433:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
@@ -18,14 +18,40 @@ services:
   backend:
     build:
       context: ../tvoyvybor-backend
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    entrypoint:
+      - python
+      - -c
+      - |
+        import os
+        import subprocess
+        import sys
+        from sqlalchemy import URL
+
+        os.environ["DATABASE_URL"] = URL.create(
+            "postgresql+psycopg",
+            username=os.environ["POSTGRES_USER"],
+            password=os.environ["POSTGRES_PASSWORD"],
+            host="db",
+            port=5432,
+            database=os.environ["POSTGRES_DB"],
+        ).render_as_string(hide_password=False)
+        args = sys.argv[1:]
+        if args == ["serve"]:
+            subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], check=True)
+            args = ["-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+        elif args[:1] == ["python"]:
+            args = args[1:]
+        os.execv(sys.executable, [sys.executable, *args])
+    command: ["serve"]
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       JWT_SECRET: ${JWT_SECRET}
       CORS_ORIGINS: ${CORS_ORIGINS}
       APP_ENV: ${APP_ENV}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -36,15 +62,20 @@ services:
       retries: 10
 
   frontend:
-    build: .
-    environment:
-      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
-      VITE_BACKEND_PROXY: http://backend:8000
+    build:
+      context: .
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
     ports:
-      - "5173:5173"
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:5173"
     depends_on:
       backend:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:5173/ && wget -q -O /dev/null http://localhost:5173/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
 volumes:
   postgres_data:
