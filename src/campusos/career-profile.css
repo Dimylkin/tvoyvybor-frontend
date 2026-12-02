@@ -44,9 +44,10 @@
   .career-profile > :is(.career-hero, .career-extra, .career-detail-screen), .career-profile > :only-child { grid-column: 1 / -1; }
 }
 @container (max-width: 230px) {
-  .phone-player-card { gap: 8px; padding: 8px; }
-  .phone-player-card img { width: 43px; height: 43px; }
-  .phone-player-card strong { font-size: 13px; }
+  .campus-phone .phone-content:has(.career-profile) > .phone-app-heading { margin-bottom: 7px; }
+  .campus-phone .phone-content:has(.career-profile) > .phone-player-card { gap: 8px; padding: 6px 8px; margin-bottom: 8px; }
+  .campus-phone .phone-content:has(.career-profile) .phone-player-card img { width: 35px; height: 35px; }
+  .campus-phone .phone-content:has(.career-profile) .phone-player-card strong { font-size: 13px; }
   .career-profile .career-profession { gap: .28rem; padding: .4rem; }
   .career-profile .phone-quest-icon { width: 28px; height: 28px; }
   .career-profile .phone-quest-icon svg { width: 16px; }
