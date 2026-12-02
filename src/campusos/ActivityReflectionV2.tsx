@@ -13,9 +13,9 @@ const reasons = [
   ['other', 'Другое'],
 ]
 
-export function ActivityReflectionV2({ api, item, existing = [], existingRepeat = null, onSaved, onClose }: {
+export function ActivityReflectionV2({ api, item, existing = [], existingRepeat = null, onSaved, onClose, station = false }: {
   api: ApiClient, item: ActivityHistory, existing?: ReflectionV2[], existingRepeat?: boolean | null,
-  onSaved: () => Promise<void>, onClose: () => void,
+  onSaved: () => Promise<void>, onClose: () => void, station?: boolean,
 }) {
   const [initial] = useState<Record<string, ReflectionValue>>(() => Object.fromEntries(
     existing.filter(value => value.quest_id === item.quest_id && item.activities.some(activity => activity.code === value.code))
@@ -61,19 +61,22 @@ export function ActivityReflectionV2({ api, item, existing = [], existingRepeat 
     }
   }
 
-  return <section className="impression">
-    <div className="impression-heading">
-      <h2>Впечатление от задания</h2>
-      <p className="impression-quest">{item.title}</p>
-      <p>Оцени действия, о которых есть что сказать.</p>
+  const tabs = station ? 'task-tabs' : 'phone-tabs'
+  return <section className={station ? 'impression impression-station' : 'phone-card impression'}>
+    <div className={station ? 'task-header impression-heading' : 'impression-heading'}>
+      <div>
+        <span className={station ? 'eyebrow' : 'phone-kicker'}>{item.title}</span>
+        <h2>Впечатление от задания</h2>
+      </div>
     </div>
-    <div className="impression-body">
+    <div className={station ? 'task-body impression-body' : 'impression-body'}>
+      <p className="impression-hint">Оцени действия, о которых есть что сказать.</p>
       {item.activities.map(activity => {
         const value = values[activity.code]
         const low = typeof value?.rating === 'number' && value.rating <= 2
         return <fieldset className="impression-action" key={activity.code}>
           <legend>{activity.label}</legend>
-          <div className="impression-scale">
+          <div className={`${tabs} impression-scale`}>
             {ratings.map(rating => <button type="button" key={rating} disabled={busy} aria-pressed={value?.rating === rating}
               onClick={() => chooseRating(activity.code, rating)}>{rating}</button>)}
           </div>
@@ -92,16 +95,16 @@ export function ActivityReflectionV2({ api, item, existing = [], existingRepeat 
       })}
       <fieldset className="impression-repeat">
         <legend>Хотелось бы тебе попробовать похожее задание?</legend>
-        <div className="impression-scale impression-choices">
+        <div className={`${tabs} impression-scale impression-choices`}>
           {[true, false].map(value => <button key={String(value)} type="button" disabled={busy} aria-pressed={repeat === value}
             onClick={() => setRepeat(current => current === value ? null : value)}>{value ? 'Да' : 'Нет'}</button>)}
         </div>
       </fieldset>
       {error && <p className="impression-error" role="alert">{error}</p>}
     </div>
-    <footer className="impression-footer">
-      <button type="button" disabled={busy} onClick={onClose}>Позже</button>
-      <button type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
-    </footer>
+    <div className={station ? 'questionnaire-footer impression-footer' : 'phone-actions impression-footer'}>
+      <button className={station ? undefined : 'phone-back'} type="button" disabled={busy} onClick={onClose}>Позже</button>
+      <button className={station ? 'primary' : undefined} type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+    </div>
   </section>
 }

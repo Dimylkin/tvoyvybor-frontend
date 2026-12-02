@@ -126,8 +126,9 @@ export function CampusPhone({ api, user, quests, loading, loadError, reload, clo
         {app === 'map' && <><PhoneMap position={position} currentBuilding={currentBuilding} /><div className="phone-card"><span className="phone-card-label">ОТСЛЕЖИВАЕТСЯ</span><strong>{tracked ? locationName(tracked.location_slug) : 'Маршрут не выбран'}</strong><p>{tracked?.title ?? 'Выберите активную задачу в журнале.'}</p></div></>}
         {app === 'contacts' && (contact ? <><button className="phone-back" type="button" onClick={() => setSelectedContact(null)}>‹ Контакты</button><article className="phone-contact-profile"><div className="phone-contact-portrait"><img src={contact.portrait} alt={`Портрет: ${contact.name}`} /></div><h2>{contact.name}</h2><span className="phone-tag">{contact.role}</span><p>{contact.description}</p><p>{quests.some(q => q.location_slug === contact.slug && q.accepted_at) ? "Знакомы · задания и результаты в журнале" : "Открыт для знакомства в корпусе"}</p></article></> : <><div className="phone-app-heading"><h2>Контакты</h2></div><div className="phone-contact-list">{contacts.map((item) => <button className="phone-contact" type="button" key={item.slug} onClick={() => setSelectedContact(item.slug)}><span className="phone-avatar"><img src={item.portrait} alt="" /></span><span><strong>{item.name}</strong><small>{item.role}</small></span><span className="phone-contact-chevron" aria-hidden="true">›</span></button>)}</div></>)}
         {app === 'profile' && <>
+          <div className="phone-app-heading"><h2>Профиль</h2></div>
           <div className="phone-player-card"><img src={playerAppearance.front} alt="Игровой персонаж — робот" />
-            <div><h2>Профиль</h2><strong>Стажёр Ноль</strong>{!modernProfile && <small>{user.email}</small>}</div>
+            <div><strong>Стажёр Ноль</strong>{!modernProfile && <small>{user.email}</small>}</div>
           </div>
           {profileError && <p role="alert">{profileError} <button type="button" onClick={() => setProfileRetry(value => value + 1)}>Повторить</button></p>}
           <div className="phone-embedded">{modernProfile ?
