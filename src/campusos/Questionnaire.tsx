@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ApiClient, QuestionnaireAnswer, QuestionnaireAttempt, QuestionnaireQuestion, QuestionnaireResult, QuestionnaireState } from '../api'
+import type { ApiClient, QuestionnaireAnswer, QuestionnaireAttempt, QuestionnaireQuestion, QuestionnaireResult, QuestionnaireState, QuestionnaireView } from '../api'
 import './questionnaire.css'
 import { careerTraitLabels as labels } from './activityLabels'
 import { useModalTab } from '../useModalTab'
@@ -17,7 +17,7 @@ function describeAnswer(q: QuestionnaireQuestion, a?: QuestionnaireAnswer) {
   return String(a.value ?? '')
 }
 
-export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient, onClose: () => void, onOpenProfile?: () => void }) {
+export function Questionnaire({ api, onClose, onOpenProfile, initialView = 'overview' }: { api: ApiClient, onClose: () => void, onOpenProfile?: () => void, initialView?: QuestionnaireView }) {
   const [latestVersion, setLatestVersion] = useState<number | null>(null)
   const [questions, setQuestions] = useState<QuestionnaireQuestion[]>([])
   const [state, setState] = useState<QuestionnaireState | null>(null)
@@ -28,7 +28,8 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [completionPending, setCompletionPending] = useState(false)
-  const [confirmRetake, setConfirmRetake] = useState(false)
+  const [confirmRetake, setConfirmRetake] = useState(initialView === 'retake')
+  const [showSavedResult, setShowSavedResult] = useState(initialView === 'results')
   const dialog = useRef<HTMLDivElement>(null)
   useModalTab(dialog)
   const pending = useRef<{ key: string, id: string } | null>(null)
@@ -41,15 +42,16 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
       try {
         const { latest_catalog_version: latest } = await api.questionnaireCapabilities()
         const saved = await api.questionnaireState(latest)
-        const catalog = await api.questionnaireCatalog(saved.current?.catalog_version ?? latest)
+        const current = showSavedResult ? null : saved.current
+        const catalog = await api.questionnaireCatalog(current?.catalog_version ?? latest)
         if (!active) return
-        setLatestVersion(latest); setQuestions(catalog.questions); setState(saved); setAttempt(saved.current)
-        setAnswer(saved.current?.answers[saved.current.current_question_id] ?? null); setError('')
+        setLatestVersion(latest); setQuestions(catalog.questions); setState(saved); setAttempt(current)
+        setAnswer(current?.answers[current.current_question_id] ?? null); setError('')
       } catch { if (active) setError('Не удалось загрузить опрос. Попробуй ещё раз.') }
     }
     void load()
     return () => { active = false }
-  }, [api, revision])
+  }, [api, revision, showSavedResult])
   useEffect(() => {
     let active = true
     setResult(null)
@@ -66,6 +68,7 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
       const next = await api.startQuestionnaire(opId(`start:${retake}`), retake, latestVersion)
       const actual = next.catalog_version !== latestVersion ? await api.questionnaireCatalog(next.catalog_version) : catalog
       pending.current = null; setQuestions(actual.questions); setAttempt(next); setAnswer(next.answers[next.current_question_id] ?? null)
+      setShowSavedResult(false)
     } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось начать опрос.') } finally { setBusy(false) }
   }
   async function finish(next: QuestionnaireAttempt) {
@@ -125,7 +128,7 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
         {result?.interests && <p>{Object.keys(result.interests).length ? `Предварительные интересы: ${Object.entries(result.interests).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([key]) => labels[key] ?? key).join(', ')}.` : 'Числовых ответов нет — можно начать с игровых проб.'}</p>}
         {result && <details><summary>Посмотреть ответы{result.catalog_version === 1 ? ' — предыдущая версия опроса' : ''}</summary>{result.catalog.map(q => <p key={q.id}><strong>{q.context && `${q.context}: `}{q.text}</strong>{q.alternatives && <><br />{q.alternatives[0].label} / {q.alternatives[1].label}</>}<br />{describeAnswer(q, result.answers[q.id])}</p>)}</details>}
         {(state.history?.length ?? 0) > 1 && <details><summary>История прохождений</summary>{state.history?.map(item => <button type="button" disabled={busy} key={item.id} onClick={() => void showResult(item.id)}>Прохождение {item.number}{item.catalog_version === 1 ? ' — предыдущая версия' : ''}{item.completed_at ? ` · ${new Date(item.completed_at).toLocaleDateString('ru-RU')}` : ''}</button>)}</details>}
-        {state.last_completed && confirmRetake ? <><p>Предыдущий результат будет использоваться до завершения новой попытки.</p><button type="button" disabled={busy} onClick={() => void start(true)}>Начать повторное прохождение</button><button type="button" disabled={busy} onClick={() => setConfirmRetake(false)}>Отмена</button></> : <button type="button" disabled={busy} onClick={() => state.last_completed ? setConfirmRetake(true) : void start(false)}>{state.last_completed ? 'Пройти заново' : 'Начать'}</button>}
+        {showSavedResult && state.current ? <button type="button" onClick={() => setShowSavedResult(false)}>Продолжить опрос</button> : state.last_completed && confirmRetake ? <><p>Предыдущий результат будет использоваться до завершения новой попытки.</p><button type="button" disabled={busy} onClick={() => void start(true)}>Начать повторное прохождение</button><button type="button" disabled={busy} onClick={() => setConfirmRetake(false)}>Отмена</button></> : <button type="button" disabled={busy} onClick={() => state.last_completed ? setConfirmRetake(true) : void start(false)}>{state.last_completed ? 'Пройти заново' : 'Начать'}</button>}
       </> : question && <>
         <h3 className="questionnaire-question">{question.context ?? question.text}</h3>{question.context && <p className="questionnaire-hint">{question.text}</p>}
         {question.format === 'bipolar' && question.alternatives ? <><div className="questionnaire-alternatives"><p><strong>Первая:</strong> {question.alternatives[0].label}</p><p><strong>Вторая:</strong> {question.alternatives[1].label}</p></div><fieldset className="questionnaire-scale"><legend className="questionnaire-visually-hidden">Выбери, что ближе</legend>{bipolarLabels.map((label, i) => <label key={label}><input type="radio" name="bipolar" checked={answer?.status === 'answered' && answer.value === i - 2} onChange={() => setAnswer({ status: 'answered', value: i - 2 })} /><span>{label}</span></label>)}</fieldset></> : question.format === 'scale' ? <><p>{question.prompt}</p><fieldset className="questionnaire-scale"><legend>Интерес к занятию</legend>{scaleLabels.map((label, i) => <label key={label}><input type="radio" name="scale" checked={answer?.status === 'answered' && answer.value === i + 1} onChange={() => setAnswer({ status: 'answered', value: i + 1 })} /><span>{i + 1}<br />{label}</span></label>)}</fieldset></> : <><p>{question.max_choices === 1 ? 'Выбери один вариант.' : 'Выбери до двух вариантов.'}</p><div className="questionnaire-options">{question.options?.map(option => <button key={option.id} type="button" aria-pressed={chosen.includes(option.id)} disabled={busy || (atMultipleChoiceLimit && !chosen.includes(option.id))} onClick={() => toggle(option.id)}>{option.label}</button>)}</div>{!answer && attempt.answers[question.id]?.status === 'answered' && <p>Выбор снят. При переходе вопрос будет пропущен.</p>}</>}

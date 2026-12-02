@@ -338,8 +338,8 @@ test('phone profile, web profile, and report share readiness, evidence and caree
     question_evidence: basis === 'practice' ? [] : [evidence],
   }))
   const traitGroups = {
-    'Что интересно делать': ['Визуализация', 'Исследование пользователей'],
-    'Рабочий подход': ['Организация', 'Планирование', 'Обратная связь'],
+    'Что тебе нравится делать': ['Визуализация', 'Исследование пользователей'],
+    'Как тебе нравится работать': ['Организация', 'Планирование', 'Обратная связь'],
   }
   const profile = { ...makeProfile(), career_profile: {
     status: 'preliminary', conclusion: 'local', leaders: [], survey_available: true, reflections: [], traits: {},
@@ -358,27 +358,35 @@ test('phone profile, web profile, and report share readiness, evidence and caree
     React.createElement(ResultsScreen, { api }),
   ]) {
     render(element)
-    await screen.findByText('Практическая оценка предварительная.')
-    assert.ok(screen.getByText('Завершено 4 из 6 проб. С оценками 5 из 6.'))
-    assert.ok(screen.getByText('Ответы и практические впечатления расходятся.'))
-    assert.ok(screen.getByText(/предварительный интерес по абсолютной шкале/))
+    await screen.findByText('Предварительно')
+    assert.ok(screen.getByText('4 из 6'))
+    assert.ok(screen.getByText('На практике тебе понравилось другое, чем в опросе.'))
+    assert.ok(screen.getByText('Серверная логика'))
+    assert.equal(screen.queryByText(/Опрос был позже действия/), null)
+    fireEvent.click(screen.getByRole('button', { name: 'Подробные результаты' }))
+    assert.ok(screen.getByText('Завершено 4 из 6. С оценками 5 из 6.'))
     assert.ok(screen.getByText(/Опрос был позже действия/))
+    fireEvent.click(screen.getByRole('button', { name: /К профилю/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Все интересы/ }))
     for (const [heading, names] of Object.entries(traitGroups)) {
       const section = screen.getByRole('heading', { name: heading }).closest('section')
       for (const name of names) assert.match(section.textContent, new RegExp(name))
     }
-    assert.equal(screen.getAllByText('Предварительный сигнал по одному ответу.').length, 5)
+    fireEvent.click(screen.getByRole('button', { name: 'Планирование' }))
+    assert.ok(screen.getByText('Первые впечатления по одному ответу.'))
+    fireEvent.click(screen.getByRole('button', { name: /Все интересы/ }))
     assert.doesNotMatch(document.body.textContent, /software/)
+    fireEvent.click(screen.getByRole('button', { name: /К профилю/ }))
     for (const [basis, explanation] of [
       ['questionnaire', 'По ответам опроса.'],
       ['practice', 'По впечатлениям от разных проб.'],
       ['combined', 'По ответам опроса и практическим впечатлениям.'],
     ]) {
-      const button = screen.getByRole('button', { name: `${basis} · предварительная гипотеза` })
+      const button = screen.getByRole('button', { name: new RegExp(`^${basis} Первые впечатления`) })
       assert.doesNotMatch(button.textContent, /\/ 5/)
       fireEvent.click(button)
-      assert.ok(screen.getByText(`Предварительная гипотеза. ${explanation}`))
-      if (basis !== 'practice') assert.ok(screen.getByText('Абсолютная оценка — 5 / 5.'))
+      assert.ok(screen.getByText(`Первые впечатления. ${explanation}`))
+      if (basis !== 'practice') assert.ok(screen.getByText('Оценка занятия — 5 / 5.'))
       if (basis !== 'questionnaire') assert.ok(screen.getByText(/Работать над кодом — 2 \/ 5/))
       fireEvent.click(screen.getByRole('button', { name: /К профилю/ }))
     }
