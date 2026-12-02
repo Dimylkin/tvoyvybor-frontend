@@ -315,11 +315,11 @@ export class ApiClient {
     this.fetchImpl = fetchImpl
   }
 
-  private async request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+  private async send(path: string, init: RequestInit, authenticated: boolean): Promise<Response> {
     const headers = new Headers(init.headers)
     if (init.body) headers.set('Content-Type', 'application/json')
-    const token = this.getToken()
-    if (authenticated && token) headers.set('Authorization', `Bearer ${token}`)
+    const token = authenticated ? this.getToken() : null
+    if (token) headers.set('Authorization', `Bearer ${token}`)
 
     let response: Response
     try {
@@ -329,30 +329,21 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      if (authenticated && response.status === 401) this.onUnauthorized()
+      if (response.status === 401 && token && token === this.getToken()) this.onUnauthorized()
       const body: unknown = await response.json().catch(() => null)
       const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
       throw new ApiError(response.status, typeof detail === 'string' ? detail : `Ошибка сервера (${response.status})`)
     }
+    return response
+  }
+
+  private async request<T>(path: string, init: RequestInit = {}, authenticated = true): Promise<T> {
+    const response = await this.send(path, init, authenticated)
     return response.json() as Promise<T>
   }
 
   private async requestVoid(path: string, init: RequestInit = {}): Promise<void> {
-    const headers = new Headers(init.headers)
-    const token = this.getToken()
-    if (token) headers.set('Authorization', `Bearer ${token}`)
-    let response: Response
-    try {
-      response = await this.fetchImpl(`${this.baseUrl.replace(/\/$/, '')}${path}`, { ...init, headers })
-    } catch {
-      throw new Error('Не удалось связаться с сервером. Проверьте подключение и повторите попытку.')
-    }
-    if (!response.ok) {
-      if (response.status === 401) this.onUnauthorized()
-      const body: unknown = await response.json().catch(() => null)
-      const detail = body && typeof body === 'object' && 'detail' in body ? body.detail : null
-      throw new ApiError(response.status, typeof detail === 'string' ? detail : `Ошибка сервера (${response.status})`)
-    }
+    await this.send(path, init, true)
   }
 
   register(email: string, password: string): Promise<User> {

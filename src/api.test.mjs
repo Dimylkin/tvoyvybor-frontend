@@ -24,6 +24,25 @@ test('401 on a protected request clears the session', async () => {
   assert.equal(unauthorized, 1)
 })
 
+test('delayed 401s from JSON and empty-response requests preserve the new session', async () => {
+  let token = 'first-user'
+  const pending = []
+  const client = new ApiClient('/api', () => token, () => { token = null }, (_, init) => {
+    const authorization = new Headers(init.headers).get('Authorization')
+    if (authorization === 'Bearer first-user') return new Promise(resolve => pending.push(resolve))
+    return Promise.resolve(Response.json({ id: 2 }))
+  })
+
+  const json = assert.rejects(client.me(), error => error instanceof ApiError && error.status === 401)
+  const empty = assert.rejects(client.deleteAdminTask(7), error => error instanceof ApiError && error.status === 401)
+  assert.equal(pending.length, 2)
+  token = 'second-user'
+  for (const respond of pending) respond(Response.json({ detail: 'Expired' }, { status: 401 }))
+  await Promise.all([json, empty])
+  assert.equal(token, 'second-user')
+  assert.deepEqual(await client.me(), { id: 2 })
+})
+
 test('login does not send an old token or clear the session on invalid credentials', async () => {
   let authorization = ''
   let unauthorized = 0
