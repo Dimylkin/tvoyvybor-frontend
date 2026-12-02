@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ApiClient, QuestionnaireAnswer, QuestionnaireAttempt, QuestionnaireQuestion, QuestionnaireResult, QuestionnaireState } from '../api'
 import './questionnaire.css'
 import { careerTraitLabels as labels } from './activityLabels'
+import { useModalTab } from '../useModalTab'
 
 const bipolarLabels = ['Точно первая', 'Скорее первая', 'Одинаково', 'Скорее вторая', 'Точно вторая']
 const scaleLabels = ['Совсем неинтересно', 'Скорее неинтересно', 'Нейтрально', 'Скорее интересно', 'Очень интересно']
@@ -29,6 +30,7 @@ export function Questionnaire({ api, onClose, onOpenProfile }: { api: ApiClient,
   const [completionPending, setCompletionPending] = useState(false)
   const [confirmRetake, setConfirmRetake] = useState(false)
   const dialog = useRef<HTMLDivElement>(null)
+  useModalTab(dialog)
   const pending = useRef<{ key: string, id: string } | null>(null)
   const opId = (key: string) => { if (pending.current?.key !== key) pending.current = { key, id: crypto.randomUUID() }; return pending.current.id }
 

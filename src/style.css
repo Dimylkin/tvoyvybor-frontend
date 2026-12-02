@@ -119,6 +119,8 @@ kbd { border: 1px solid #5a6b89; border-radius: .25rem; padding: .05rem .3rem; b
 .phone-quest { display: flex; flex-direction: column; text-align: left; width: 100%; margin-top: .5rem; }
 .quest-tracker, .quest-error { position: absolute; z-index: 20; top: 4rem; left: 1rem; max-width: 300px; padding: .5rem; color: white; background: #14293de8; border-radius: .5rem; }
 .quest-error { top: 7rem; }
+.world-layer { display: contents; }
+.fullscreen-error { position: absolute; z-index: 7; top: 3.5rem; right: 1rem; margin: 0; padding: .6rem; border-radius: .5rem; background: #14293d; color: white; }
 .quest-interaction { max-width: 520px; max-height: 80vh; overflow: auto; }
 .quest-interaction button { margin: .3rem; }
 .site-header[hidden] { display: none; }

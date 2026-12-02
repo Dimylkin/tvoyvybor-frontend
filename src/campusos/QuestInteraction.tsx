@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Achievement, ApiClient, GameActionResult, Quest } from '../api'
 import { Dialogue } from '../Dialogue'
+import { isTopModal, useModalTab } from '../useModalTab'
 import { ActivityReflectionV2 } from './ActivityReflectionV2'
 import type { WorldLocation } from '../world'
 import { codeAnswers, debriefs, finalReactions, introductions, interestQuestions, reminders } from './questContent'
@@ -120,6 +121,10 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   const [reflectionProfile, setReflectionProfile] = useState<CareerProfile | null>(null)
   const [reflectionDone, setReflectionDone] = useState(false)
   const [newReflectionOpen, setNewReflectionOpen] = useState(false)
+  const reflectionDialog = useRef<HTMLDivElement>(null)
+  const showingReflection = newReflectionOpen && !reflectionDone && reflectionItem !== null
+  useModalTab(reflectionDialog, showingReflection)
+  useEffect(() => { if (showingReflection) reflectionDialog.current?.focus() }, [showingReflection])
   const [reflectionLoading, setReflectionLoading] = useState(false)
   const [reflectionLoadError, setReflectionLoadError] = useState(false)
   const [reflectionRevision, setReflectionRevision] = useState(0)
@@ -137,7 +142,7 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
   const invoke = (action: string, payload?: Record<string, unknown>) => { void send(action, payload).catch(() => {}) }
   const alternatives = active.length > 1 ? active.filter(q => q.id !== quest?.id).map(q => ({ text: `Продолжить «${q.title}»`, select: () => setSelectedId(q.id) })) : []
   if (!reflectionDone && reflectionQuest !== null) {
-    if (newReflectionOpen && reflectionItem) return <div className="modal-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label="Впечатления"><section className="panel task-window"><ActivityReflectionV2 api={api} item={reflectionItem} existing={reflectionProfile?.reflections} existingRepeat={reflectionProfile?.repeat?.[reflectionItem.quest_id] ?? null} onSaved={async () => {}} onClose={() => { setReflectionDone(true); setNewReflectionOpen(false) }} /></section></div>
+    if (newReflectionOpen && reflectionItem) return <div ref={reflectionDialog} tabIndex={-1} className="modal-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label="Впечатления"><section className="panel task-window"><ActivityReflectionV2 api={api} item={reflectionItem} existing={reflectionProfile?.reflections} existingRepeat={reflectionProfile?.repeat?.[reflectionItem.quest_id] ?? null} onSaved={async () => {}} onClose={() => { setReflectionDone(true); setNewReflectionOpen(false) }} /></section></div>
     return <Dialogue location={location} onClose={close} scene={{ text: reflectionLoading ? 'Загружаю действия…' : reflectionLoadError ? 'Не удалось загрузить действия. Дело уже завершено.' : 'Хочешь поделиться впечатлениями от действий?', emotion: 'thinking', choices: [...(!reflectionLoading && reflectionItem?.activities.length ? [{ text: 'Поделиться впечатлениями', select: () => setNewReflectionOpen(true) }] : []), ...(reflectionLoadError ? [{ text: 'Повторить загрузку', select: () => setReflectionRevision(v => v + 1) }] : []), { text: 'Позже', select: () => setReflectionDone(true) }] }} />
   }
   if (farewell) return <Dialogue location={location} onClose={close} scene={{ ...farewell, choices: [{ text: 'До встречи!', select: close }], advance: close }} />
@@ -199,10 +204,22 @@ export function QuestConversation({ api, quests, location, close, reload, onAwar
 export function QuestInteraction({ api, quest, close, reload, onAwards, userId, target, alternatives = [], selectQuest }: Common & { quest: Quest | undefined, target: 'server' | 'terminal', alternatives?: Quest[], selectQuest?: (id: number) => void }) {
   const { send, busy, error } = useQuestAction(api, quest, reload, onAwards, userId)
   const [help, setHelp] = useState(false)
+  const dialog = useRef<HTMLDivElement>(null)
+  useModalTab(dialog)
+  useEffect(() => { dialog.current?.focus() }, [])
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.repeat || event.defaultPrevented || !isTopModal(dialog.current)) return
+      event.preventDefault()
+      close()
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [close])
   useEffect(() => { setHelp(false) }, [quest?.id])
   const state = quest?.gameplay?.state
   const invoke = (action: string, payload?: Record<string, unknown>) => { void send(action, payload).catch(() => {}) }
-  return <div className="modal-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label={quest?.title ?? 'Рабочая станция'}><section className={`panel task-window${target === 'server' ? ' task-server-window' : ''}`}>
+  return <div ref={dialog} tabIndex={-1} className="modal-backdrop task-backdrop" role="dialog" aria-modal="true" aria-label={quest?.title ?? 'Рабочая станция'}><section className={`panel task-window${target === 'server' ? ' task-server-window' : ''}`}>
     <header className="task-header"><div><span className="eyebrow">CAMPUS LAB / {quest?.location_slug.toUpperCase()}</span><h2>{target === 'server' ? 'Серверная стойка' : quest?.title ?? 'Рабочая станция'}</h2></div><div className="task-header-actions">{target === 'terminal' && state?.stage === 'mini-game' && quest?.gameplay?.kind !== 'code' && <HintPanel kind={quest?.gameplay?.kind ?? ''} count={state.hints} expanded={help} onToggle={() => setHelp(value => !value)} onAsk={() => invoke('hint')} busy={busy} />}<button type="button" onClick={close}>Закрыть станцию</button></div></header>
     <div className="task-body">
     {alternatives.length > 1 && <nav className="task-tabs" aria-label="Открыть задание">{alternatives.map(q => <button key={q.id} type="button" aria-pressed={q.id === quest?.id} onClick={() => selectQuest?.(q.id)}>{q.title}</button>)}</nav>}

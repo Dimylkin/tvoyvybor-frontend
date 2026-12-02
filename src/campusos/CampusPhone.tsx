@@ -8,6 +8,7 @@ import { PhoneHelp } from './PhoneHelp'
 import type { CampusPosition } from '../campusReturn'
 import './phone.css'
 import { locationFor } from '../world'
+import { useModalTab } from '../useModalTab'
 
 type AppName = 'home' | 'quests' | 'map' | 'contacts' | 'profile' | 'themes' | 'achievements' | 'help' | 'settings'
 type PhoneApp = Exclude<AppName, 'home'>
@@ -31,6 +32,7 @@ export function CampusPhone({ api, user, quests, loading, loadError, reload, clo
   const gesture = useRef<{ id: number, x: number, y: number, type: 'home' | 'back' } | null>(null)
   const suppressClick = useRef(false)
   const phoneRef = useRef<HTMLElement>(null)
+  useModalTab(phoneRef, !suspended)
   const questionnaireButton = useRef<HTMLButtonElement>(null)
   const wasSuspended = useRef(suspended)
   const [app, setApp] = useState<AppName>(initialProfile ? 'profile' : initialQuestId === null ? 'home' : 'quests')

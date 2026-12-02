@@ -99,7 +99,7 @@ function App() {
       </nav>
       <div className="account"><span>{user.email}</span><button type="button" onClick={logout}>Выйти</button></div>
     </header>
-    <div hidden={route !== 'hub' && route !== 'building'}><HubScreen api={api} user={user} onOnboardingComplete={setUser} initialBuildingId={route === 'building' ? buildingId() : null} active={route === 'hub' || route === 'building'} logout={logout} /></div>
+    <div hidden={route !== 'hub' && route !== 'building'}><HubScreen key={user.id} api={api} user={user} onOnboardingComplete={setUser} initialBuildingId={route === 'building' ? buildingId() : null} active={route === 'hub' || route === 'building'} logout={logout} /></div>
     {route === 'profile' ? <ProfileScreen api={api} /> : route === 'results' ? <ResultsScreen api={api} /> : route === 'help' ? <HelpScreen /> : route === 'admin' ? user.role === 'admin' ? <AdminScreen api={api} /> : <main className="content"><section className="panel"><h1>Нет доступа</h1><p>Управление контентом доступно только администраторам.</p></section></main> : null}
   </div>
 }
@@ -149,12 +149,11 @@ export function HubScreen({ api, user, onOnboardingComplete, initialBuildingId =
 
 function GameShell({ api, user, onOnboardingComplete, logout, directions, initialBuildingId, firstVisit, active }: { api: ApiClient, user: User, onOnboardingComplete: (user: User) => void, logout: () => void, directions: Direction[], initialBuildingId: number | 'main' | null, firstVisit: boolean, active: boolean }) {
   const requestedQuest = Number(new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('questId')) || null
-  const [phone, setPhone] = useState(requestedQuest !== null)
+  const [phone, setPhone] = useState(false)
   const [phoneProfile, setPhoneProfile] = useState(false)
   const [questionnaire, setQuestionnaire] = useState(false)
   const [questionnaireRevision, setQuestionnaireRevision] = useState(0)
   const [questionnaireOffer, setQuestionnaireOffer] = useState(false)
-  useEffect(() => { if (active && requestedQuest !== null) setPhone(true) }, [active, requestedQuest])
   const [workQuestId, setWorkQuestId] = useState<number | null>(null)
   const [interaction, setInteraction] = useState<'npc' | 'server' | 'terminal' | null>(null)
   const [quests, setQuests] = useState<Quest[]>([])
@@ -165,8 +164,36 @@ function GameShell({ api, user, onOnboardingComplete, logout, directions, initia
   useEffect(() => { if (!awards.length) return; const timer = window.setTimeout(() => setAwards([]), 4500); return () => window.clearTimeout(timer) }, [awards])
   const [questError, setQuestError] = useState('')
   const [questsLoading, setQuestsLoading] = useState(true)
-  const reloadQuests = useCallback(async () => { setQuestsLoading(true); try { const [updatedQuests, updatedStory] = await Promise.all([api.quests(), api.gameState()]); setQuests(updatedQuests); setStory(updatedStory); setQuestError('') } catch (e) { setQuestError(errorMessage(e)); throw e } finally { setQuestsLoading(false) } }, [api])
-  useEffect(() => { void reloadQuests().catch(() => {}) }, [reloadQuests])
+  const questRequests = useRef({ latest: 0 })
+  const storyRevision = useRef(0)
+  const applyStory = useCallback((state: NonNullable<typeof story>) => {
+    storyRevision.current++
+    setStory(state)
+  }, [])
+  const reloadQuests = useCallback(async () => {
+    const requests = questRequests.current
+    const request = ++requests.latest
+    const storyAtStart = storyRevision.current
+    setQuestsLoading(true)
+    try {
+      const [updatedQuests, updatedStory] = await Promise.all([api.quests(), api.gameState()])
+      if (request !== requests.latest) return
+      setQuests(updatedQuests)
+      if (storyAtStart === storyRevision.current) setStory(updatedStory)
+      setQuestError('')
+    } catch (error) {
+      if (request !== requests.latest) return
+      setQuestError(errorMessage(error))
+      throw error
+    } finally {
+      if (request === requests.latest) setQuestsLoading(false)
+    }
+  }, [api])
+  useEffect(() => {
+    const requests = questRequests.current
+    void reloadQuests().catch(() => {})
+    return () => { requests.latest++ }
+  }, [reloadQuests])
   const savedPosition = useMemo(() => {
     try { const raw = localStorage.getItem(`player_position_${user.id}`); const value = raw ? JSON.parse(raw) : null; const validScene = value?.scene === 'campus' ? value.x >= 0 && value.x <= 800 && value.y >= 0 && value.y <= 600 : ['narrator', 'backend', 'frontend', 'analytics'].includes(value?.scene) && value.x >= 0 && value.x <= 800 && value.y >= 0 && value.y <= 450; return value && validScene && Number.isFinite(value.x) && Number.isFinite(value.y) ? value as { scene: string, x: number, y: number } : null } catch { return null }
   }, [user.id])
@@ -175,7 +202,6 @@ function GameShell({ api, user, onOnboardingComplete, logout, directions, initia
   const initialRouteProcessed = useRef(false)
   const lastRouteBuilding = useRef(initialBuildingId)
   const [dialogue, setDialogue] = useState(false); const [action, setAction] = useState<string | null>(null); const [transition, setTransition] = useState<'idle' | 'closing' | 'loading' | 'opening'>('idle'); const [fullscreen, setFullscreen] = useState(false); const shell = useRef<HTMLDivElement>(null)
-  useEffect(() => { const handle = (event: KeyboardEvent) => { if (!active || dialogue || interaction || questionnaire || questionnaireOffer) return; if (event.key === 'Tab' && !phone && !event.repeat) { event.preventDefault(); setPhone(true) } }; window.addEventListener('keydown', handle, true); return () => window.removeEventListener('keydown', handle, true) }, [active, phone, interaction, dialogue, questionnaire, questionnaireOffer])
   const actionTrigger = useRef<() => void>(() => {})
   const actionButton = useRef<HTMLButtonElement>(null)
   const campusEntry = useRef<CampusEntry | null>(null)
@@ -184,6 +210,37 @@ function GameShell({ api, user, onOnboardingComplete, logout, directions, initia
   const [campusSpawn, setCampusSpawn] = useState<CampusPosition | undefined>(() => !firstVisit && savedPosition?.scene === 'campus' ? { x: savedPosition.x, y: savedPosition.y } : undefined)
   const [buildingSpawn, setBuildingSpawn] = useState<{ x: number, y: number } | undefined>(() => firstVisit ? { x: 370, y: 250 } : savedPosition && savedPosition.scene !== 'campus' ? { x: savedPosition.x, y: savedPosition.y } : undefined)
   const [mentorStep, setMentorStep] = useState<number | null>(null)
+  const sceneModal = dialogue || interaction !== null || mentorStep !== null || questionnaireOffer
+  const phoneBlocked = !active || firstVisit || sceneModal || questionnaire || transition !== 'idle'
+  const worldBlocked = phoneBlocked || phone
+  const worldWasBlocked = useRef(false)
+  const phoneOpener = useRef<HTMLElement | null>(null)
+  const openPhone = useCallback(() => {
+    if (phoneBlocked) return
+    phoneOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setPhone(true)
+  }, [phoneBlocked])
+  useEffect(() => {
+    if (requestedQuest !== null && !phoneBlocked) openPhone()
+  }, [requestedQuest, phoneBlocked, openPhone])
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      if (worldBlocked || event.key !== 'Tab' || event.repeat) return
+      event.preventDefault()
+      openPhone()
+    }
+    window.addEventListener('keydown', handle, true)
+    return () => window.removeEventListener('keydown', handle, true)
+  }, [worldBlocked, openPhone])
+  useEffect(() => {
+    if (active && worldWasBlocked.current && !worldBlocked) {
+      const opener = phoneOpener.current
+      if (opener?.isConnected && shell.current?.contains(opener)) opener.focus()
+      else shell.current?.focus()
+      phoneOpener.current = null
+    }
+    worldWasBlocked.current = worldBlocked
+  }, [active, worldBlocked])
   const lastPositionWrite = useRef(0)
   const savePosition = useCallback((scene: string, position: { x: number, y: number }, force = false) => {
     if (!force && Date.now() - lastPositionWrite.current < 1500) return
@@ -245,7 +302,7 @@ function GameShell({ api, user, onOnboardingComplete, logout, directions, initia
     let timer: number | undefined
     const actionElement = actionButton.current
     const handle = (event: KeyboardEvent) => {
-      if (timer !== undefined || event.repeat || event.code !== 'KeyE' || !active || dialogue || questionnaire || questionnaireOffer || phone || interaction || transition !== 'idle' || !actionElement) return
+      if (timer !== undefined || event.repeat || event.code !== 'KeyE' || worldBlocked || !actionElement) return
       event.preventDefault()
       const button = actionElement
       button.classList.add('key-pressed')
@@ -253,19 +310,29 @@ function GameShell({ api, user, onOnboardingComplete, logout, directions, initia
     }
     window.addEventListener('keydown', handle)
     return () => { window.removeEventListener('keydown', handle); if (timer !== undefined) window.clearTimeout(timer); actionElement?.classList.remove('key-pressed') }
-  }, [active, dialogue, questionnaire, questionnaireOffer, phone, interaction, transition, action])
-  async function toggleFullscreen() { if (document.fullscreenElement) await document.exitFullscreen(); else await shell.current?.requestFullscreen() }
+  }, [worldBlocked, action])
+  const [fullscreenError, setFullscreenError] = useState('')
+  async function toggleFullscreen() {
+    setFullscreenError('')
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await shell.current?.requestFullscreen()
+    } catch { setFullscreenError('Не удалось переключить полноэкранный режим.') }
+  }
   return <section className="play-area" ref={shell} tabIndex={-1} aria-label="Игровая область">
-    <WorldControls fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} openPhone={() => setPhone(true)} isAdmin={user.role === 'admin'} />
-    {building && location ? <GameCanvas initialPosition={buildingSpawn} onPositionChange={(position) => { playerPosition.current = position; savePosition(building.slug, position) }} onActionReady={(invoke) => { actionTrigger.current = invoke }} onReady={() => setSceneReady(true)} directionSlug={building.slug} stationSolved={!!workQuest?.gameplay?.state.success} blocked={!active || dialogue || mentorStep !== null || questionnaireOffer || questionnaire || phone || !!interaction || transition !== 'idle'} onActionChange={setAction} onInteract={() => building.slug === 'narrator' || quests.some(q => q.location_slug === building.slug && q.gameplay) ? setInteraction('npc') : setDialogue(true)} onObject={setInteraction} onExit={() => changePlace(null)} /> : <CampusCanvas onPositionChange={(position) => { playerPosition.current = position; updateCampusPosition(position); savePosition('campus', position) }} onActionReady={(invoke) => { actionTrigger.current = invoke }} initialPosition={campusSpawn} onReady={() => setSceneReady(true)} directions={directions} blocked={!active || questionnaire || phone || !!interaction || transition !== 'idle'} onActionChange={setAction} onEnter={(direction, position) => { campusEntry.current = { slug: direction.slug, position }; setBuildingSpawn({ x: 370, y: 250 }); playerPosition.current = { x: 370, y: 250 }; savePosition(direction.slug, playerPosition.current, true); changePlace(direction) }} />}
-    {action && !dialogue && !interaction && !phone && <button ref={actionButton} type="button" className="action-prompt" onClick={() => actionTrigger.current()}><kbd>E</kbd><span>{action}</span></button>}
+    <div className="world-layer" inert={worldBlocked}>
+    <WorldControls fullscreen={fullscreen} toggleFullscreen={() => void toggleFullscreen()} openPhone={openPhone} isAdmin={user.role === 'admin'} />
+    {building && location ? <GameCanvas initialPosition={buildingSpawn} onPositionChange={(position) => { playerPosition.current = position; savePosition(building.slug, position) }} onActionReady={(invoke) => { actionTrigger.current = invoke }} onReady={() => setSceneReady(true)} directionSlug={building.slug} stationSolved={!!workQuest?.gameplay?.state.success} blocked={worldBlocked} onActionChange={setAction} onInteract={() => building.slug === 'narrator' || quests.some(q => q.location_slug === building.slug && q.gameplay) ? setInteraction('npc') : setDialogue(true)} onObject={setInteraction} onExit={() => changePlace(null)} /> : <CampusCanvas onPositionChange={(position) => { playerPosition.current = position; updateCampusPosition(position); savePosition('campus', position) }} onActionReady={(invoke) => { actionTrigger.current = invoke }} initialPosition={campusSpawn} onReady={() => setSceneReady(true)} directions={directions} blocked={worldBlocked} onActionChange={setAction} onEnter={(direction, position) => { campusEntry.current = { slug: direction.slug, position }; setBuildingSpawn({ x: 370, y: 250 }); playerPosition.current = { x: 370, y: 250 }; savePosition(direction.slug, playerPosition.current, true); changePlace(direction) }} />}
+    {action && !worldBlocked && <button ref={actionButton} type="button" className="action-prompt" onClick={() => actionTrigger.current()}><kbd>E</kbd><span>{action}</span></button>}
     {questError && <div role="alert" className="quest-error">{questError} <button type="button" onClick={() => void reloadQuests().catch(() => {})}>Повторить</button></div>}
-    {phone && <div hidden={questionnaire}><CampusPhone suspended={questionnaire} profileRevision={questionnaireRevision} initialProfile={phoneProfile} initialQuestId={requestedQuest} api={api} user={user} quests={quests} loading={questsLoading} loadError={questError} reload={reloadQuests} close={() => { setPhone(false); setPhoneProfile(false); if (requestedQuest !== null) navigate('hub'); shell.current?.focus() }} logout={saveAndLogout} position={building && location ? location.campusPortal : campusPosition.current} currentBuilding={building?.slug} finalQuestUnlocked={!!story?.final_quest_unlocked && !story.final_quest_completed} finalQuestCompleted={!!story?.final_quest_completed} onFinalQuest={() => { setPhone(false); shell.current?.focus() }} onQuestionnaire={() => setQuestionnaire(true)} profile={<><ProfileScreen api={api} compact /><ResultsScreen api={api} compact /></>} /></div>}
+    {fullscreenError && <p role="alert" className="fullscreen-error">{fullscreenError}</p>}
+    </div>
+    {phone && <div hidden={phoneBlocked}><CampusPhone suspended={phoneBlocked} profileRevision={questionnaireRevision} initialProfile={phoneProfile} initialQuestId={requestedQuest} api={api} user={user} quests={quests} loading={questsLoading} loadError={questError} reload={reloadQuests} close={() => { setPhone(false); setPhoneProfile(false); if (requestedQuest !== null) navigate('hub'); shell.current?.focus() }} logout={saveAndLogout} position={building && location ? location.campusPortal : campusPosition.current} currentBuilding={building?.slug} finalQuestUnlocked={!!story?.final_quest_unlocked && !story.final_quest_completed} finalQuestCompleted={!!story?.final_quest_completed} onFinalQuest={() => { setPhone(false); shell.current?.focus() }} onQuestionnaire={() => setQuestionnaire(true)} profile={<><ProfileScreen api={api} compact /><ResultsScreen api={api} compact /></>} /></div>}
     {awards.length > 0 && <div className="quest-award-toast" role="status" aria-live="polite">{awards.map(a => <div className="quest-award-item" key={a.slug}><span className="quest-award-label">🏆 Достижение!</span><strong>{a.title}</strong><small>{a.description}</small></div>)}</div>}
-    {interaction === 'npc' && location && (location.slug === 'narrator' ? <MentorConversation api={api} location={location} quests={quests} story={story} onStory={setStory} onAwards={showAwards} onOpenProfile={() => { setInteraction(null); setPhoneProfile(true); setPhone(true) }} onQuestionnaire={() => { setInteraction(null); setQuestionnaire(true) }} close={() => setInteraction(null)} /> : <QuestConversation api={api} quests={quests.filter(q => q.location_slug === location.slug && q.gameplay)} location={location} userId={user.id} onAwards={showAwards} reload={reloadQuests} close={() => setInteraction(null)} />)}
+    {interaction === 'npc' && location && (location.slug === 'narrator' ? <MentorConversation api={api} location={location} quests={quests} story={story} onStory={applyStory} onAwards={showAwards} onOpenProfile={() => { setInteraction(null); setPhoneProfile(true); setPhone(true) }} onQuestionnaire={() => { setInteraction(null); setQuestionnaire(true) }} close={() => setInteraction(null)} /> : <QuestConversation api={api} quests={quests.filter(q => q.location_slug === location.slug && q.gameplay)} location={location} userId={user.id} onAwards={showAwards} reload={reloadQuests} close={() => setInteraction(null)} />)}
     {interaction && interaction !== 'npc' && <QuestInteraction key={`${building?.slug}:${interaction}:${workQuest?.id}`} api={api} quest={workQuest} alternatives={workQuests} selectQuest={setWorkQuestId} target={interaction} userId={user.id} onAwards={showAwards} reload={reloadQuests} close={() => setInteraction(null)} />}
     {dialogue && location && <Dialogue location={location} onClose={() => { setDialogue(false); shell.current?.focus() }} /> }
-    {mentorStep !== null && location && <MentorIntro location={location} step={mentorStep} onStep={setMentorStep} onComplete={async () => { const state = await api.completeGameIntro(); onOnboardingComplete({ ...user, intro_completed: true }); setMentorStep(null); setQuestionnaireOffer(true); setStory(state); savePosition('narrator', playerPosition.current, true) }} />}
+    {mentorStep !== null && location && <MentorIntro location={location} step={mentorStep} onStep={setMentorStep} onComplete={async () => { const state = await api.completeGameIntro(); onOnboardingComplete({ ...user, intro_completed: true }); setMentorStep(null); setQuestionnaireOffer(true); applyStory(state); savePosition('narrator', playerPosition.current, true) }} />}
     {questionnaireOffer && location && <Dialogue location={location} onClose={() => setQuestionnaireOffer(false)} scene={{ text: 'Хочешь немного разобраться, какие задачи тебя цепляют? Это короткое знакомство, его можно пройти позже.', emotion: 'friendly', choices: [{ text: 'Давай', select: () => { setQuestionnaireOffer(false); setQuestionnaire(true) } }, { text: 'Чуть позже', select: () => setQuestionnaireOffer(false) }, { text: 'Я пока осмотрюсь', select: () => setQuestionnaireOffer(false) }] }} />}
     {questionnaire && <Questionnaire api={api} onOpenProfile={() => { setQuestionnaire(false); setQuestionnaireRevision(v => v + 1); setPhoneProfile(true); setPhone(true) }} onClose={() => { setQuestionnaire(false); setQuestionnaireRevision(v => v + 1); if (!phone) shell.current?.focus() }} />}
     <div className={`iris-transition iris-${transition}`} aria-hidden="true" />
@@ -365,6 +432,8 @@ function parseObject(value: string, label: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
+const emptyTaskForm = { title: '', content: '{\n  "prompt": "",\n  "options": []\n}', validation: '{\n  "correct": ""\n}', correct_explanation: '', incorrect_explanation: '' }
+
 function AdminScreen({ api }: { api: ApiClient }) {
   const [data, setData] = useState<{ directions: Direction[], scenarios: AdminScenario[] } | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
@@ -373,7 +442,7 @@ function AdminScreen({ api }: { api: ApiClient }) {
   const [revision, setRevision] = useState(0)
   const [scenarioForm, setScenarioForm] = useState<AdminScenarioInput>({ direction_id: 0, slug: '', title: '', description: '' })
   const [editingScenario, setEditingScenario] = useState<number | null>(null)
-  const [taskForm, setTaskForm] = useState({ title: '', content: '{\n  "prompt": "",\n  "options": []\n}', validation: '{\n  "correct": ""\n}', correct_explanation: '', incorrect_explanation: '' })
+  const [taskForm, setTaskForm] = useState(emptyTaskForm)
   const [editingTask, setEditingTask] = useState<number | null>(null)
   useEffect(() => {
     let active = true
@@ -383,8 +452,11 @@ function AdminScreen({ api }: { api: ApiClient }) {
     return () => { active = false }
   }, [api, revision])
   useEffect(() => {
-    if (selected === null) { setTasks([]); return }
-    api.adminTasks(selected).then(setTasks).catch((cause) => setError(errorMessage(cause)))
+    setTasks([])
+    if (selected === null) return
+    let active = true
+    api.adminTasks(selected).then(items => { if (active) setTasks(items) }).catch(cause => { if (active) setError(errorMessage(cause)) })
+    return () => { active = false }
   }, [api, selected, revision])
   const reload = () => setRevision((value) => value + 1)
   async function createScenario(event: React.SubmitEvent<HTMLFormElement>) {
@@ -412,7 +484,13 @@ function AdminScreen({ api }: { api: ApiClient }) {
       </form></section>
       <section className="panel"><h2>Сценарии</h2><ul className="event-list admin-list">{data.scenarios.map((item) => <li key={item.id}>
         <strong>{item.title}</strong><p>{item.description}</p><div className="admin-actions">
-          <button type="button" onClick={() => setSelected(item.id)}>Задания</button>
+          <button type="button" onClick={() => {
+            if (item.id === selected) return
+            setSelected(item.id)
+            setTasks([])
+            setEditingTask(null)
+            setTaskForm(emptyTaskForm)
+          }}>Задания</button>
           <button type="button" onClick={() => { setEditingScenario(item.id); setScenarioForm({ direction_id: item.direction_id, slug: item.slug, title: item.title, description: item.description }) }}>Изменить</button>
           <button type="button" onClick={async () => { try { await api.setAdminScenarioPublication(item.id, !item.is_published); reload() } catch (cause) { setError(errorMessage(cause)) } }}>{item.is_published ? 'Снять с публикации' : 'Опубликовать'}</button>
           <button type="button" onClick={async () => { try { await api.deleteAdminScenario(item.id); if (selected === item.id) setSelected(null); reload() } catch (cause) { setError(errorMessage(cause)) } }}>Удалить</button>

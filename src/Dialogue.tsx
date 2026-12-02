@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { WorldLocation } from './world'
 import { playerAppearance } from './playerAppearance'
+import { isTopModal, useModalTab } from './useModalTab'
 
 export interface DialogueScene { text: string, avatarLabel?: string, speaker?: 'npc' | 'player', emotion?: 'friendly' | 'thinking' | 'confused' | 'surprised' | 'sad', choices: { text: string, select: () => void }[], busy?: boolean, error?: string, advance?: () => void, canExit?: boolean }
 
@@ -9,6 +10,7 @@ export function Dialogue({ location, onClose, scene, onBack }: { location: World
   const [speaker, setSpeaker] = useState<'npc' | 'player'>('npc')
   const panelRef = useRef<HTMLDivElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
+  useModalTab(dialogRef)
   useEffect(() => {
     const previous = document.activeElement
     dialogRef.current?.focus()
@@ -24,14 +26,7 @@ export function Dialogue({ location, onClose, scene, onBack }: { location: World
   useEffect(() => { current.current = { advance, busy: scene?.busy, close: onClose, back: onBack } })
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') {
-        const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLButtonElement>('button:not([disabled])') ?? [])
-        const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
-        event.preventDefault()
-        if (buttons.length) buttons[index < 0 ? event.shiftKey ? buttons.length - 1 : 0 : (index + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length].focus()
-        else dialogRef.current?.focus()
-        return
-      }
+      if (!isTopModal(dialogRef.current)) return
       if (event.repeat || current.current.busy || (event.target instanceof HTMLElement && event.target.closest('input,textarea,select,[contenteditable="true"]'))) return
       if ((event.code === 'Space' || event.key === 'Enter') && event.target instanceof HTMLElement && event.target.closest('button,a')) return
       if ((event.code === 'Space' || event.key === 'Enter') && current.current.advance) { event.preventDefault(); current.current.advance(); return }

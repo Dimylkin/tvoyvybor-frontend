@@ -106,6 +106,9 @@ test('registering a new player on /register opens the prologue in the campus hub
   assert.equal(screen.queryByRole('dialog', { name: 'Разговор: Дядя Дебаг' }), null)
   act(() => setCanvasReadySignal(true))
   assert.ok(await screen.findByRole('dialog', { name: 'Разговор: Дядя Дебаг' }))
+  fireEvent.keyDown(window, { key: 'Tab' })
+  assert.equal(screen.getAllByRole('dialog').length, 1)
+  assert.match(document.activeElement.textContent, /Звучит уже неплохо/)
   for (let step = 0; step < 5; step++) {
     const choice = screen.getByRole('dialog').querySelector('button')
     assert.ok(choice)
@@ -234,6 +237,31 @@ test('admin session exposes the protected content screen', async () => {
   assert.ok(await screen.findByText('Новый сценарий'))
 })
 
+test('switching admin scenarios ignores a delayed task list', async () => {
+  localStorage.setItem('tvoyvybor.accessToken', 'admin-token')
+  window.location.hash = '/admin'
+  mockApi({ me: { ...user, role: 'admin' } })
+  const fallback = globalThis.fetch
+  let respondFirst
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), 'http://localhost:5173').pathname
+    if (path === '/api/admin/scenarios') {
+      return Response.json([scenario, { ...scenario, id: 8, title: 'Второй сценарий' }])
+    }
+    if (path === '/api/admin/scenarios/7/tasks') return new Promise(resolve => { respondFirst = resolve })
+    if (path === '/api/admin/scenarios/8/tasks') return Response.json([{ id: 2, title: 'Задание второго сценария' }])
+    return fallback(input, init)
+  }
+  render(React.createElement(App))
+  const [first, second] = await screen.findAllByRole('button', { name: 'Задания', exact: true })
+  fireEvent.click(first)
+  fireEvent.click(second)
+  assert.ok(await screen.findByText('Задание второго сценария'))
+  await act(async () => respondFirst(Response.json([{ id: 1, title: 'Задание первого сценария' }])))
+  assert.ok(screen.getByText('Задание второго сценария'))
+  assert.equal(screen.queryByText('Задание первого сценария'), null)
+})
+
 test('opening phone preserves the building scene and allows keyboard navigation', async () => {
   localStorage.setItem('tvoyvybor.accessToken', 'saved-token')
   window.location.hash = '/building/3'
@@ -274,6 +302,14 @@ test('Escape during the questionnaire preserves the phone screen and restores la
   fireEvent.click(launcher)
   const questionnaire = screen.getByRole('dialog', { name: 'Знакомство с интересами' })
   assert.equal(document.activeElement, questionnaire)
+  const start = await screen.findByRole('button', { name: 'Начать', exact: true })
+  const back = screen.getByRole('button', { name: 'Вернуться в кампус' })
+  fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })
+  assert.equal(document.activeElement, back)
+  fireEvent.keyDown(window, { key: 'Tab' })
+  assert.equal(document.activeElement, start)
+  fireEvent.keyDown(window, { key: 'Tab', shiftKey: true })
+  assert.equal(document.activeElement, back)
   fireEvent.keyDown(window, { key: 'Escape' })
   assert.equal(screen.getByRole('dialog', { name: 'Знакомство с интересами' }), questionnaire)
   fireEvent.click(await screen.findByRole('button', { name: 'Вернуться в кампус' }))
@@ -368,6 +404,84 @@ test('quest journal shows persisted status and tracks an active quest', async ()
   fireEvent.click(screen.getByRole('button', { name: 'Отслеживать' }))
   await waitFor(() => assert.equal(reloads, 1))
   assert.deepEqual(calls, [1])
+})
+
+test('overlapping journal retries keep the newest quest and story snapshots', async () => {
+  localStorage.setItem('tvoyvybor.accessToken', 'saved-token')
+  window.location.hash = '/hub'
+  mockApi()
+  const fallback = globalThis.fetch
+  const quests = []
+  let reads = 0
+  let states = 0
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), 'http://localhost:5173').pathname
+    if (path === '/api/quests') {
+      if (++reads === 1) return Response.json({ detail: 'Временная ошибка' }, { status: 503 })
+      return new Promise(resolve => quests.push(resolve))
+    }
+    if (path === '/api/game/state') {
+      return Response.json({ final_quest_unlocked: ++states === 3, final_quest_completed: false })
+    }
+    return fallback(input, init)
+  }
+  render(React.createElement(App))
+  const retry = await screen.findByRole('button', { name: 'Повторить' })
+  fireEvent.click(retry)
+  fireEvent.click(retry)
+  assert.equal(quests.length, 2)
+
+  await act(async () => quests[1](Response.json([{ ...gameQuest('diagnosis'), title: 'Текущий снимок' }])))
+  fireEvent.keyDown(window, { key: 'Tab' })
+  fireEvent.click(screen.getByRole('button', { name: 'Задачи' }))
+  assert.ok(screen.getByText('Текущий снимок'))
+  fireEvent.click(screen.getByRole('button', { name: 'Доступные' }))
+  assert.ok(screen.getByText('Подвести итоги'))
+
+  await act(async () => quests[0](Response.json([{ ...gameQuest('diagnosis'), title: 'Устаревший снимок' }])))
+  assert.ok(screen.getByText('Подвести итоги'))
+  fireEvent.click(screen.getByRole('button', { name: 'Активные' }))
+  assert.ok(screen.getByText('Текущий снимок'))
+  assert.equal(screen.queryByText('Устаревший снимок'), null)
+})
+
+test('station keeps focus inside and Escape closes it', async () => {
+  const { QuestInteraction } = await vite.ssrLoadModule('/src/campusos/QuestInteraction.tsx')
+  let closed = 0
+  render(React.createElement(QuestInteraction, {
+    api: {}, target: 'terminal', reload: async () => {}, close: () => { closed++ }, onAwards: () => {}, userId: 1,
+  }))
+  const station = screen.getByRole('dialog', { name: 'Рабочая станция' })
+  assert.equal(document.activeElement, station)
+  fireEvent.keyDown(window, { key: 'Tab' })
+  assert.equal(document.activeElement, screen.getByRole('button', { name: 'Закрыть станцию' }))
+  fireEvent.keyDown(window, { key: 'Escape' })
+  assert.equal(closed, 1)
+})
+
+test('Tab inserts indentation without leaving the Python editor in the station', async () => {
+  const { QuestInteraction } = await vite.ssrLoadModule('/src/campusos/QuestInteraction.tsx')
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame')
+  globalThis.requestAnimationFrame = callback => window.setTimeout(callback, 0)
+  try {
+    const code = 'def calculate_average(grades):\nreturn 0'
+    const quest = gameQuest('code', { code })
+    render(React.createElement(QuestInteraction, {
+      api: {}, quest, target: 'terminal', reload: async () => {}, close: () => {}, onAwards: () => {}, userId: 1,
+    }))
+    const editor = screen.getByRole('textbox', { name: 'Код Python' })
+    const start = code.indexOf('return 0')
+    editor.focus()
+    editor.setSelectionRange(start, start)
+    fireEvent.keyDown(editor, { key: 'Tab' })
+
+    assert.equal(editor.value, 'def calculate_average(grades):\n    return 0')
+    assert.ok(document.activeElement === editor, 'Tab moved focus out of the editor')
+    await waitFor(() => assert.equal(editor.selectionStart, start + 4))
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, 'requestAnimationFrame', descriptor)
+    else delete globalThis.requestAnimationFrame
+  }
 })
 
 test('game interaction retries an uncertain delivery using the same operation id', async () => {
@@ -1048,19 +1162,38 @@ test('every quest greets the player with a visible response and uses a distinct 
   assert.equal(seen.size, 18)
 })
 
-test('wrong interview proposal is explained by Anna and returns to the chat', async () => {
-  const { AnalyticsGame } = await vite.ssrLoadModule('/src/campusos/games/AnalyticsGame.tsx')
+test('interview feedback keeps focus and Escape closes only the nested dialogue', async () => {
+  const { QuestInteraction } = await vite.ssrLoadModule('/src/campusos/QuestInteraction.tsx')
   const feedback = 'Смотри: заказчику всё ещё придётся собирать отчёт руками или ждать его. Давай ещё раз сверимся с перепиской.'
   let view
-  const props = { quest: gameQuest('interview'), busy: false, send: async () => view.rerender(React.createElement(AnalyticsGame, { ...props, quest: gameQuest('interview', { attempts: 1, feedback, proposal_draft: { problem: 'manual' } }) })) }
-  view = render(React.createElement(AnalyticsGame, props))
+  let attempts = 0
+  let stationClosed = 0
+  const props = {
+    quest: gameQuest('interview'), target: 'terminal', userId: 560,
+    api: { questAction: async () => ({ awards: [] }) },
+    close: () => { stationClosed++ }, onAwards: () => {},
+    reload: async () => view.rerender(React.createElement(QuestInteraction, {
+      ...props, quest: gameQuest('interview', { attempts: ++attempts, feedback }),
+    })),
+  }
+  view = render(React.createElement(QuestInteraction, props))
   fireEvent.click(screen.getByText('Собрать решение'))
   for (const [label, value] of [['Что мешает клиенту?', 'manual'], ['Что изменим?', 'export'], ['Что попадёт в файл?', 'paid-csv'], ['Как доставим результат?', 'friday-director']]) fireEvent.change(screen.getByLabelText(label), { target: { value } })
   fireEvent.click(screen.getByText('Обсудить решение'))
   const dialog = await screen.findByRole('dialog', { name: 'Разговор: Анна Литикова' })
   assert.ok(dialog.textContent.includes(feedback))
+  screen.getByRole('button', { name: 'Закрыть станцию' }).focus()
+  assert.equal(document.activeElement, dialog)
+  fireEvent.keyDown(window, { key: 'Tab' })
+  assert.equal(document.activeElement, dialog.querySelector('button'))
+  fireEvent.keyDown(window, { key: 'Escape' })
+  assert.equal(screen.queryByRole('dialog', { name: 'Разговор: Анна Литикова' }), null)
+  assert.equal(stationClosed, 0)
+
+  fireEvent.click(screen.getByText('Обсудить решение'))
+  await screen.findByRole('dialog', { name: 'Разговор: Анна Литикова' })
   fireEvent.click(screen.getByText('Хорошо, пересмотрю решение.'))
-  assert.equal(screen.queryByRole('dialog'), null)
+  assert.equal(screen.queryByRole('dialog', { name: 'Разговор: Анна Литикова' }), null)
   assert.ok(screen.getByRole('log', { name: 'История переписки' }))
 })
 

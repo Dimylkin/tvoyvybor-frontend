@@ -36,7 +36,6 @@
 .campus-phone .phone-home-indicator::after { background: var(--phone-accent); }
 .campus-phone.phone-home-screen .phone-home-indicator::after { background: var(--phone-home-text); }
 .campus-phone { touch-action: pan-y; overscroll-behavior-x: contain; }
-.phone-backdrop .phone-device { width: min(320px, calc((100cqh - 3rem) * .49), 100%); }
 .campus-phone .phone-signout { width: 100%; margin-top: 24px; display: flex; gap: 8px; justify-content: center; align-items: center; padding: 12px; border: 1px solid var(--phone-line); background: var(--phone-soft); color: var(--phone-text); border-radius: 12px; }
 .phone-signout svg { width: 18px; height: 18px; }
 .campus-phone .phone-campus-map { position: relative; width: 100%; aspect-ratio: 4 / 3; border: 1px solid var(--phone-line); border-radius: 15px; overflow: hidden; }
@@ -80,14 +79,15 @@
 
 /* Phaser FIT centers an 800×500 scene inside the play area. */
 .phone-backdrop .phone-device {
+  --phone-height: min(calc(320px / .49), calc(100cqh - 2rem), max(20rem, calc(min(100cqh, 62.5cqw) - 2rem)));
   margin-right: max(0px, calc((100cqw - 160cqh) / 2));
-  width: min(320px, calc((min(100cqh, 62.5cqw) - 2rem) * .49), 100%);
+  width: min(320px, max(210px, calc(var(--phone-height) * .49)), 100%);
 }
 .reflection-ratings { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0; }
 .reflection-ratings button { min-height:36px; border:1px solid var(--phone-line, #9ab); background:var(--phone-card, white); color:var(--phone-text, #183345); border-radius:6px; }
 .reflection-ratings button[aria-pressed='true'] { background:var(--phone-accent, #267c73); color:var(--phone-bg, white); }
-.phone-backdrop .phone-device-expanded { width:min(592px, calc((min(100cqh, 62.5cqw) - 2rem) * .9065), calc(min(100cqw, 160cqh) - 2rem)); }
-.phone-device-expanded .campus-phone { aspect-ratio:auto; height:min(calc(320px / .49), calc(min(100cqh, 62.5cqw) - 2rem)); }
+.phone-backdrop .phone-device-expanded { width: min(592px, max(285px, calc(var(--phone-height) * .9065)), 100%); }
+.phone-device .campus-phone { aspect-ratio: auto; height: var(--phone-height); }
 .campus-phone { container-type:inline-size; }
 .phone-width-controls { display:flex; justify-content:flex-end; padding:0 14px; }
 .phone-width-controls button { border:0; background:transparent; color:inherit; font-size:10px; padding:5px; cursor:pointer; }
@@ -96,5 +96,13 @@
   .career-profile > :nth-child(-n+2) { grid-column:1 / -1; }
   .campus-phone .phone-grid { grid-template-columns:repeat(4, 1fr); }
   .phone-quest-copy { display:grid; grid-template-columns:1fr auto; }
+}
+@container (max-width: 230px) {
+  .campus-phone .phone-home { padding-inline: 12px; }
+  .campus-phone .phone-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .campus-phone .phone-content { padding-inline: 10px; overflow-wrap: anywhere; }
+  .campus-phone .phone-tabs, .campus-phone .phone-actions { flex-wrap: wrap; }
+  .campus-phone .phone-tabs button { flex-basis: 4rem; }
+  .phone-contact-portrait, .phone-home-indicator { max-width: 100%; }
 }
 .campus-phone .phone-width-controls button { background:var(--phone-soft); color:var(--phone-text); border:1px solid var(--phone-line); border-radius:8px; }
