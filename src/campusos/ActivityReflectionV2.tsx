@@ -1,22 +1,107 @@
 import { useRef, useState } from 'react'
 import type { ActivityHistory, ApiClient, ReflectionV2 } from '../api'
+import './reflection.css'
 
-type Rating = number | 'unable' | null
-export function ActivityReflectionV2({ api, item, existing = [], existingRepeat = null, onSaved, onClose }: { api: ApiClient, item: ActivityHistory, existing?: ReflectionV2[], existingRepeat?: boolean | null, onSaved: () => Promise<void>, onClose: () => void }) {
-  const [values, setValues] = useState<Record<string, { rating: Rating, reason: string | null }>>(() => Object.fromEntries(existing.filter(v => v.quest_id === item.quest_id && item.activities.some(a => a.code === v.code)).map(v => [v.code, { rating: v.rating, reason: v.reason }])))
-  const [repeat, setRepeat] = useState<boolean | null>(existingRepeat)
-  const [repeatEdited, setRepeatEdited] = useState(false)
+type Rating = ReflectionV2['rating']
+type ReflectionValue = Pick<ReflectionV2, 'rating' | 'reason'>
+const ratings = [1, 2, 3, 4, 5]
+const reasons = [
+  ['difficulty', 'Было сложно'],
+  ['knowledge', 'Не хватило знаний'],
+  ['interface', 'Было неудобно'],
+  ['activity', 'Не понравилось само действие'],
+  ['other', 'Другое'],
+]
+
+export function ActivityReflectionV2({ api, item, existing = [], existingRepeat = null, onSaved, onClose }: {
+  api: ApiClient, item: ActivityHistory, existing?: ReflectionV2[], existingRepeat?: boolean | null,
+  onSaved: () => Promise<void>, onClose: () => void,
+}) {
+  const [initial] = useState<Record<string, ReflectionValue>>(() => Object.fromEntries(
+    existing.filter(value => value.quest_id === item.quest_id && item.activities.some(activity => activity.code === value.code))
+      .map(({ code, rating, reason }) => [code, { rating, reason }]),
+  ))
+  const [values, setValues] = useState(initial)
+  const [initialRepeat] = useState(existingRepeat)
+  const [repeat, setRepeat] = useState(initialRepeat)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const request = useRef<{ key: string, id: string } | null>(null)
+
+  function chooseRating(code: string, rating: Rating) {
+    setValues(current => ({
+      ...current,
+      [code]: {
+        rating: current[code]?.rating === rating ? null : rating,
+        reason: typeof rating === 'number' && rating <= 2 && current[code]?.rating !== rating ? current[code]?.reason ?? null : null,
+      },
+    }))
+  }
+
   async function save() {
-    const changes = Object.entries(values).filter(([code, value]) => { const prior = existing.find(v => v.quest_id === item.quest_id && v.code === code); return prior ? prior.rating !== value.rating || prior.reason !== value.reason : value.rating !== null }).map(([code, value]) => ({ code, ...value }))
-    const clearRepeat = repeatEdited && repeat === null && existingRepeat !== null
-    const repeatValue = repeatEdited ? repeat : null
+    const changes = Object.entries(values)
+      .filter(([code, value]) => initial[code] ? initial[code].rating !== value.rating || initial[code].reason !== value.reason : value.rating !== null)
+      .map(([code, value]) => ({ code, ...value }))
+    if (!changes.length && repeat === initialRepeat) { onClose(); return }
+    const repeatValue = repeat === initialRepeat ? null : repeat
+    const clearRepeat = repeat === null && initialRepeat !== null
     const key = JSON.stringify([changes, repeatValue, clearRepeat])
     if (request.current?.key !== key) request.current = { key, id: crypto.randomUUID() }
-    setBusy(true); setError('')
-    try { await api.reflectQuestV2(item.quest_id, request.current.id, changes, repeatValue, clearRepeat); request.current = null; await onSaved(); onClose() } catch (e) { setError(e instanceof Error ? e.message : 'Не удалось сохранить впечатления.') } finally { setBusy(false) }
+
+    setBusy(true)
+    setError('')
+    try {
+      await api.reflectQuestV2(item.quest_id, request.current.id, changes, repeatValue, clearRepeat)
+      await onSaved()
+      onClose()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Не удалось сохранить впечатления.')
+    } finally {
+      setBusy(false)
+    }
   }
-  return <section className="phone-card"><h3>Впечатления от действий</h3><p>Оценки добровольны. Можно отметить только те действия, о которых есть что сказать.</p>{item.activities.map(activity => <fieldset key={activity.code}><legend>{activity.label}</legend><div className="reflection-ratings">{[1, 2, 3, 4, 5, 'unable' as const].map(rating => <button type="button" key={rating} aria-pressed={values[activity.code]?.rating === rating} onClick={() => setValues(v => ({ ...v, [activity.code]: { rating, reason: null } }))}>{rating === 'unable' ? 'Не могу оценить' : rating}</button>)}<button type="button" onClick={() => setValues(v => ({ ...v, [activity.code]: { rating: null, reason: null } }))}>Очистить</button></div>{typeof values[activity.code]?.rating === 'number' && (values[activity.code].rating as number) <= 2 && <label>Что повлияло? <select value={values[activity.code].reason ?? ''} onChange={e => setValues(v => ({ ...v, [activity.code]: { ...v[activity.code], reason: e.target.value || null } }))}><option value="">Не указывать</option><option value="difficulty">Сложность</option><option value="knowledge">Не хватило знаний</option><option value="interface">Интерфейс</option><option value="activity">Само действие</option><option value="other">Другое</option></select></label>}</fieldset>)}<label>Хочется повторить похожую пробу? <select value={repeat === null ? '' : String(repeat)} onChange={e => { setRepeatEdited(true); setRepeat(e.target.value === '' ? null : e.target.value === 'true') }}><option value="">Не указывать</option><option value="true">Да</option><option value="false">Нет</option></select></label>{error && <p role="alert">{error}</p>}<div className="phone-history-actions"><button type="button" disabled={busy} onClick={() => void save()}>Сохранить</button><button type="button" disabled={busy} onClick={onClose}>Позже</button></div></section>
+
+  return <section className="impression">
+    <div className="impression-heading">
+      <h2>Впечатление от задания</h2>
+      <p className="impression-quest">{item.title}</p>
+      <p>Оцени действия, о которых есть что сказать.</p>
+    </div>
+    <div className="impression-body">
+      {item.activities.map(activity => {
+        const value = values[activity.code]
+        const low = typeof value?.rating === 'number' && value.rating <= 2
+        return <fieldset className="impression-action" key={activity.code}>
+          <legend>{activity.label}</legend>
+          <div className="impression-scale">
+            {ratings.map(rating => <button type="button" key={rating} disabled={busy} aria-pressed={value?.rating === rating}
+              onClick={() => chooseRating(activity.code, rating)}>{rating}</button>)}
+          </div>
+          <div className="impression-scale-labels"><span>Совсем не понравилось</span><span>Очень понравилось</span></div>
+          {value?.rating === 'unable' && <small>Ранее: затруднился с оценкой</small>}
+          {low && <label className="impression-reason">Что повлияло?
+            <select value={value.reason ?? ''} disabled={busy} onChange={event => {
+              const reason = event.target.value || null
+              setValues(current => ({ ...current, [activity.code]: { ...current[activity.code], reason } }))
+            }}>
+              <option value="">Необязательно</option>
+              {reasons.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>}
+        </fieldset>
+      })}
+      <fieldset className="impression-repeat">
+        <legend>Хотелось бы тебе попробовать похожее задание?</legend>
+        <div className="impression-scale impression-choices">
+          {[true, false].map(value => <button key={String(value)} type="button" disabled={busy} aria-pressed={repeat === value}
+            onClick={() => setRepeat(current => current === value ? null : value)}>{value ? 'Да' : 'Нет'}</button>)}
+        </div>
+      </fieldset>
+      {error && <p className="impression-error" role="alert">{error}</p>}
+    </div>
+    <footer className="impression-footer">
+      <button type="button" disabled={busy} onClick={onClose}>Позже</button>
+      <button type="button" disabled={busy} onClick={() => void save()}>{busy ? 'Сохраняем…' : 'Сохранить'}</button>
+    </footer>
+  </section>
 }

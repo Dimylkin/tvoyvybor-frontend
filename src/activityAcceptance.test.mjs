@@ -96,17 +96,44 @@ test('editing a rating preserves repeat unless explicitly cleared', async () => 
   const item = { quest_id: 7, activities: [{ code: 'coding', label: 'Код' }] }
   const existing = [{ quest_id: 7, code: 'coding', rating: 4, reason: null }]
   render(React.createElement(ActivityReflectionV2, { api, item, existing, existingRepeat: true, onSaved: async () => {}, onClose: noop }))
-  assert.equal(screen.getByLabelText('Хочется повторить похожую пробу?').value, 'true')
+  assert.equal(screen.getByRole('button', { name: 'Да' }).getAttribute('aria-pressed'), 'true')
   fireEvent.click(screen.getByRole('button', { name: '5' }))
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
   await waitFor(() => assert.equal(calls.length, 1))
   assert.deepEqual(calls[0].slice(2), [[{ code: 'coding', rating: 5, reason: null }], null, false])
   cleanup()
   render(React.createElement(ActivityReflectionV2, { api, item, existing, existingRepeat: true, onSaved: async () => {}, onClose: noop }))
-  fireEvent.change(screen.getByLabelText('Хочется повторить похожую пробу?'), { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Да' }))
   fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
   await waitFor(() => assert.equal(calls.length, 2))
   assert.deepEqual(calls[1].slice(2), [[], null, true])
+})
+
+test('optional impressions save only selected answers and preserve historical ratings', async () => {
+  const calls = []
+  let closed = false
+  const api = { reflectQuestV2: async (...args) => calls.push(args) }
+  const item = { quest_id: 7, title: 'Пятничный релиз', activities: [
+    { code: 'coding', label: 'Код' }, { code: 'testing', label: 'Проверка' },
+  ] }
+  const existing = [{ quest_id: 7, code: 'testing', rating: 'unable', reason: null }]
+  const props = { api, item, existing, onSaved: async () => {}, onClose: () => { closed = true } }
+  render(React.createElement(ActivityReflectionV2, props))
+  assert.ok(screen.getByRole('heading', { name: 'Впечатление от задания' }))
+  assert.equal(screen.queryByRole('button', { name: 'Очистить' }), null)
+  assert.equal(screen.queryByRole('button', { name: 'Не могу оценить' }), null)
+  for (const name of ['Да', 'Нет']) assert.equal(screen.getByRole('button', { name }).getAttribute('aria-pressed'), 'false')
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+  assert.equal(closed, true)
+  assert.equal(calls.length, 0)
+
+  cleanup()
+  render(React.createElement(ActivityReflectionV2, props))
+  fireEvent.click(screen.getByRole('group', { name: 'Код' }).querySelector('button'))
+  fireEvent.change(screen.getByLabelText('Что повлияло?'), { target: { value: 'knowledge' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+  await waitFor(() => assert.equal(calls.length, 1))
+  assert.deepEqual(calls[0].slice(2), [[{ code: 'coding', rating: 1, reason: 'knowledge' }], null, false])
 })
 
 for (const status of Object.keys(labels)) {
