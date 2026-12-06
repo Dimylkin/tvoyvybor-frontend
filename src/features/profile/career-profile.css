@@ -1,0 +1,54 @@
+.career-profile { display: grid; align-items: start; gap: .6rem; min-width: 0; color: var(--phone-text, #e8eef9); }
+.career-profile .phone-card { min-width: 0; margin: 0; }
+.career-profile:not(.campus-phone *) .phone-card { background: #172238; border-color: #405174; color: inherit; }
+.career-profile h3, .career-profile h4 { margin: 0; font-size: .94rem; line-height: 1.25; }
+.career-profile h4 { font-size: .84rem; }
+.career-profile .phone-card p { margin: .4rem 0 0; font-size: .8rem; color: var(--phone-muted, #a7b7d1); }
+.career-hero > h3 { color: var(--phone-accent, #9cafef); font-size: .77rem; }
+.career-profile .career-headline, .career-leaders { display: block; margin: .45rem 0 0; padding: 0; font-size: clamp(1.15rem, 4.5cqi, 1.5rem); line-height: 1.12; letter-spacing: -.035em; }
+.career-leaders { list-style: none; font-weight: 720; }
+.career-leaders li + li { margin-top: .22rem; }
+.career-quest-progress { margin-top: .65rem; color: var(--phone-muted, #a7b7d1); }
+.career-quest-progress label { display: grid; grid-template-columns: 1fr auto; gap: .15rem .5rem; }
+.career-profile .career-quest-progress strong { margin: 0; color: var(--phone-text, #e8eef9); }
+.career-quest-progress progress { grid-column: 1 / -1; }
+.career-profile progress { width: 100%; height: .45rem; margin: 0; accent-color: var(--phone-accent, #9cafef); }
+.career-card-top, .career-bars li > div { display: flex; align-items: baseline; justify-content: space-between; gap: .25rem .55rem; flex-wrap: wrap; }
+.career-badge { width: fit-content; font-size: .7rem; }
+.career-tags { display: flex; flex-wrap: wrap; gap: .32rem; margin: .5rem 0; padding: 0; list-style: none; }
+.career-tags li { display: grid; min-width: 0; padding: .3rem .5rem; border-radius: 10px; font-size: .75rem; background: var(--phone-soft, #253553); }
+.career-profile .career-tags li strong { margin: 0; }
+.career-tags li span, .career-bars li > div > span { color: var(--phone-muted, #a7b7d1); font-size: .75rem; }
+.career-bars { display: grid; gap: .63rem; padding: 0; margin: .6rem 0 0; list-style: none; }
+.career-bars li { display: grid; gap: .18rem; min-width: 0; }
+.career-bars li strong { margin: 0; }
+.career-no-score { height: .42rem; border-bottom: 1px dashed var(--phone-line, #405174); }
+.career-profile .career-actions { flex-wrap: wrap; margin-top: .5rem; }
+.career-profile .career-actions button { min-height: 2rem; white-space: normal; overflow-wrap: anywhere; }
+.campus-phone .career-profile .career-actions .career-secondary,
+.campus-phone .career-profile .career-actions .career-chip { background: var(--phone-soft); color: var(--phone-accent); }
+.career-profile .phone-back { min-height: 2rem; margin: 0; }
+.career-interest-group { margin-top: .75rem; }
+.career-professions { display: grid; gap: .35rem; margin-top: .5rem; }
+.career-profile .career-profession { margin: 0; }
+.career-profession .phone-quest-copy { grid-template-columns: minmax(0, 1fr); }
+.career-profile .career-profession strong { margin: 0; font-size: .8rem; }
+.career-next-heading { display: flex; align-items: center; gap: .55rem; }
+.career-next-heading div { min-width: 0; }
+.career-profile .career-next-heading strong { margin-top: .18rem; }
+.career-optional { margin-top: .7rem; }
+.career-detail-screen { min-width: 0; }
+.career-profile .phone-direction + .phone-direction { margin-top: .8rem; padding-top: .6rem; border-top: 1px solid var(--phone-line, #405174); }
+@container (min-width: 460px) {
+  .career-profile { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .career-profile > :is(.career-hero, .career-extra, .career-detail-screen), .career-profile > :only-child { grid-column: 1 / -1; }
+}
+@container (max-width: 230px) {
+  .campus-phone .phone-content:has(.career-profile) > .phone-app-heading { margin-bottom: 7px; }
+  .campus-phone .phone-content:has(.career-profile) > .phone-player-card { gap: 8px; padding: 6px 8px; margin-bottom: 8px; }
+  .campus-phone .phone-content:has(.career-profile) .phone-player-card img { width: 35px; height: 35px; }
+  .campus-phone .phone-content:has(.career-profile) .phone-player-card strong { font-size: 13px; }
+  .career-profile .career-profession { gap: .28rem; padding: .4rem; }
+  .career-profile .phone-quest-icon { width: 28px; height: 28px; }
+  .career-profile .phone-quest-icon svg { width: 16px; }
+}
