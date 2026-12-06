@@ -99,6 +99,19 @@ test('additional priorities do not imply equal ranking without the same group', 
   assert.equal(screen.queryByText('Среди остальных вариантов есть равнозначные.'), null)
 })
 
+test('the home screen uses server-selected interests and keeps conflicts in details', () => {
+  const profile = { conclusion: 'local', leaders: [], careers: [], directions: [],
+    highlighted_traits: ['testing'],
+    traits: { code: { value: 1, game: 1, questionnaire: 5, divergent: true, evidence: [] },
+      testing: { value: 5, game: 5, questionnaire: null, divergent: false, evidence: [] } },
+    survey_results: { comparative: { code: { evidence: [{ question_id: 'q1', value: 1 }] } }, choices: {}, absolute: {} } }
+  render(React.createElement(CareerProfile, { profile }))
+  assert.ok(screen.getByRole('button', { name: 'Проверка' }))
+  assert.equal(screen.queryByRole('button', { name: 'Код' }), null)
+  fireEvent.click(screen.getByRole('button', { name: /Все интересы/ }))
+  assert.ok(screen.getByRole('button', { name: 'Код' }))
+})
+
 test('questionnaire saves an edited answer when moving back', async () => {
   const attempt = { id: 1, revision: 1, current_question_id: 'Q02', answers: { Q02: { status: 'answered', value: 2 } } }
   const calls = []

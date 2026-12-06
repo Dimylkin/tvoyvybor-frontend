@@ -248,13 +248,11 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
   const readiness = profile.practice_readiness
   const next = profile.next_step
   // Rank the presentation of existing traits without changing their values.
-  const highlighted = traits.filter(item =>
-    (item.value?.game ?? 0) >= 4 || (item.value?.questionnaire ?? 0) >= 4 ||
-    item.questionIds.size > 0 || item.absolute.some(([, answer]) => answer.value >= 4),
-  ).sort((a, b) => {
-    const important = (item: Trait) => Number(!!item.value?.divergent) * 2 + Number((item.value?.game ?? 0) >= 4 || item.questionIds.size > 0 || item.absolute.some(([, answer]) => answer.value >= 4))
-    return important(b) - important(a) || (b.value?.value ?? 0) - (a.value?.value ?? 0)
-  }).slice(0, 5)
+  const highlighted = profile.highlighted_traits
+    ? profile.highlighted_traits.flatMap(name => traits.find(item => item.name === name) ?? []).slice(0, 5)
+    : traits.filter(item => (item.value?.game == null || item.value.game >= 4) &&
+      ((item.value?.game ?? 0) >= 4 || (item.value?.questionnaire ?? 0) >= 4 ||
+      item.questionIds.size >= 2 || item.absolute.some(([, answer]) => answer.value >= 4))).slice(0, 5)
   const back = () => { setSelected(null); setScreen('home') }
   const traitButton = (item: Trait) => <button className="phone-tag career-chip" type="button" key={item.name} onClick={() => {
     setScreen('interests')
