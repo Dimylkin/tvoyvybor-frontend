@@ -20,6 +20,7 @@ const { MentorConversation } = await vite.ssrLoadModule('/src/features/campus/Me
 const { ProfileScreen } = await vite.ssrLoadModule('/src/features/profile/ProfileScreen.tsx')
 const { ResultsScreen } = await vite.ssrLoadModule('/src/features/profile/ResultsScreen.tsx')
 const { QuestProfile } = await vite.ssrLoadModule('/src/features/profile/QuestProfile.tsx')
+const { CareerProfile } = await vite.ssrLoadModule('/src/features/profile/CareerProfile.tsx')
 const { QuestInteraction } = await vite.ssrLoadModule('/src/features/quests/QuestInteraction.tsx')
 const { Questionnaire } = await vite.ssrLoadModule('/src/features/questionnaire/Questionnaire.tsx')
 const { ActivityReflectionV2 } = await vite.ssrLoadModule('/src/features/profile/ActivityReflectionV2.tsx')
@@ -39,6 +40,42 @@ function makeProfile(status = 'hypothesis') {
 }
 const noop = () => {}
 const labels = { hypothesis: 'Возможно, тебе интересно попробовать это снова.', repeated: 'Этот интерес повторился в разных ситуациях.', mixed: 'В разных ситуациях впечатления различались.' }
+
+test('low ratings stay in details and insufficient practice is not shown as a full score', () => {
+  const profile = {
+    conclusion: 'local', leaders: [], careers: [],
+    traits: { code: { value: 2, game: 2, questionnaire: null, divergent: false, evidence: [] } },
+    directions: [{ code: 'backend', title: 'Backend', score: 5, sufficient: false, coverage: 0.5 }],
+  }
+  render(React.createElement(CareerProfile, { profile }))
+  assert.ok(screen.getByText('Пока не выделились занятия, которые особенно тебе понравились.'))
+  assert.ok(screen.getByText('Недостаточно оценок'))
+  assert.equal(screen.queryByRole('progressbar', { name: 'Практика: Backend' }), null)
+  fireEvent.click(screen.getByRole('button', { name: /Все интересы/ }))
+  assert.ok(screen.getByRole('button', { name: 'Код' }))
+})
+
+test('completed route without ratings offers retake and shows all equally ranked careers', () => {
+  let surveyView = null
+  const card = code => ({ code, title: code, score: null, skills: [], exercises: [],
+    represented: false, preliminary: true, priority: 'primary', evidence: [] })
+  const profile = {
+    conclusion: 'empty', leaders: [], traits: {}, directions: [],
+    survey_available: true,
+    practice_readiness: { ready: false, total_quests: 6, completed_quests: 6, rated_quests: 0 },
+    orientation: { kind: 'none', title: 'Знакомство с IT завершено!', explanation: 'Оцени впечатления.',
+      additional_directions: [] },
+    careers: ['a', 'b', 'c', 'd'].map(card),
+  }
+  render(React.createElement(CareerProfile, { profile, history: React.createElement('p', null, 'История'),
+    openSurvey: view => { surveyView = view } }))
+  fireEvent.click(screen.getByRole('button', { name: 'Пройти опрос заново' }))
+  assert.equal(surveyView, 'retake')
+  assert.ok(screen.getByText('Среди остальных вариантов есть равнозначные.'))
+  assert.equal(screen.queryByRole('button', { name: /^d Первые впечатления/ }), null)
+  fireEvent.click(screen.getByRole('button', { name: 'Все профессии →' }))
+  assert.ok(screen.getByRole('button', { name: /^d Первые впечатления/ }))
+})
 
 test('questionnaire saves an edited answer when moving back', async () => {
   const attempt = { id: 1, revision: 1, current_question_id: 'Q02', answers: { Q02: { status: 'answered', value: 2 } } }
