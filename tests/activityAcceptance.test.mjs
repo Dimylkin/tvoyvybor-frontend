@@ -51,6 +51,10 @@ test('low ratings stay in details and insufficient practice is not shown as a fu
   assert.ok(screen.getByText('Пока не выделились занятия, которые особенно тебе понравились.'))
   assert.ok(screen.getByText('Недостаточно оценок'))
   assert.equal(screen.queryByRole('progressbar', { name: 'Практика: Backend' }), null)
+  fireEvent.click(screen.getByRole('button', { name: 'Подробные результаты' }))
+  assert.ok(screen.getByText('Недостаточно оценок'))
+  assert.equal(screen.queryByRole('progressbar', { name: 'Практика: Backend' }), null)
+  fireEvent.click(screen.getByRole('button', { name: /К профилю/ }))
   fireEvent.click(screen.getByRole('button', { name: /Все интересы/ }))
   assert.ok(screen.getByRole('button', { name: 'Код' }))
 })
@@ -58,7 +62,7 @@ test('low ratings stay in details and insufficient practice is not shown as a fu
 test('completed route without ratings offers retake and shows all equally ranked careers', () => {
   let surveyView = null
   const card = code => ({ code, title: code, score: null, skills: [], exercises: [],
-    represented: false, preliminary: true, priority: 'primary', evidence: [] })
+    represented: false, preliminary: true, priority: 'primary', rank_group: 1, evidence: [] })
   const profile = {
     conclusion: 'empty', leaders: [], traits: {}, directions: [],
     survey_available: true,
@@ -72,9 +76,27 @@ test('completed route without ratings offers retake and shows all equally ranked
   fireEvent.click(screen.getByRole('button', { name: 'Пройти опрос заново' }))
   assert.equal(surveyView, 'retake')
   assert.ok(screen.getByText('Среди остальных вариантов есть равнозначные.'))
+  assert.equal(screen.getAllByText('Основная рекомендация').length, 3)
   assert.equal(screen.queryByRole('button', { name: /^d Первые впечатления/ }), null)
   fireEvent.click(screen.getByRole('button', { name: 'Все профессии →' }))
   assert.ok(screen.getByRole('button', { name: /^d Первые впечатления/ }))
+})
+
+test('additional priorities do not imply equal ranking without the same group', () => {
+  const card = (code, group) => ({ code, title: code, score: null, skills: [], exercises: [],
+    represented: false, preliminary: true, priority: 'additional', rank_group: group, evidence: [] })
+  const profile = { conclusion: 'local', leaders: [], traits: {}, directions: [],
+    careers: [card('a', 1), card('b', 2), card('c', 3), card('d', 4)] }
+  render(React.createElement(CareerProfile, { profile }))
+  assert.equal(screen.queryByText('Среди остальных вариантов есть равнозначные.'), null)
+  assert.equal(screen.getAllByText('Дополнительный вариант').length, 3)
+  const professions = screen.getByRole('heading', { name: 'Профессии для знакомства' }).closest('section')
+  assert.equal(professions.querySelectorAll('small').length, 6)
+  cleanup()
+  delete profile.careers[2].rank_group
+  delete profile.careers[3].rank_group
+  render(React.createElement(CareerProfile, { profile }))
+  assert.equal(screen.queryByText('Среди остальных вариантов есть равнозначные.'), null)
 })
 
 test('questionnaire saves an edited answer when moving back', async () => {
