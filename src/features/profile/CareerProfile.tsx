@@ -26,10 +26,14 @@ const evidenceLabels: Record<CareerQuestionEvidence['format'], string> = {
 }
 const basisLabels: Record<string, string> = {
   questionnaire: 'По ответам опроса.',
-  first_impression: 'По первым впечатлениям от одной пробы.',
+  first_impression: 'По впечатлениям от одного задания.',
   practice: 'По впечатлениям от разных проб.',
   combined: 'По ответам опроса и практическим впечатлениям.',
 }
+const priorityLabels = { primary: 'Основная рекомендация', additional: 'Дополнительный вариант', other: 'Другой вариант' }
+const directionScore = (direction: CareerDirection) => direction.score === null ? 'Нет оценок'
+  : direction.sufficient === false ? 'Недостаточно оценок' : `${direction.score.toFixed(1).replace('.', ',')} / 5`
+const showDirectionScore = (direction: CareerDirection) => direction.score !== null && direction.sufficient !== false
 const reasons: Record<string, string> = { difficulty: 'сложность', knowledge: 'не хватило знаний', interface: 'интерфейс', activity: 'само действие', other: 'другое' }
 const groups: [string, string[]][] = [
   ['С чем тебе нравится работать', ['code', 'systems', 'interfaces', 'data', 'people', 'requirements']],
@@ -72,8 +76,8 @@ function CareerCard({ card, back }: { card: Profile['careers'][number], back: ()
 
 function Direction({ direction, showSurvey }: { direction: CareerDirection, showSurvey: boolean }) {
   return <div className="phone-direction">
-    <div><strong>{direction.title}</strong><span>{direction.score === null ? 'Практика не оценена' : `Практика: ${direction.score.toFixed(1).replace('.', ',')} / 5`}</span></div>
-    {direction.score !== null && <progress max="5" value={direction.score} aria-label={`Практика: ${direction.title}`} />}
+    <div><strong>{direction.title}</strong><span>{directionScore(direction)}</span></div>
+    {showDirectionScore(direction) && <progress max="5" value={direction.score ?? 0} aria-label={`Практика: ${direction.title}`} />}
     {direction.quests
       ? <p>Завершено {direction.quests.filter(quest => quest.completed).length} из {direction.quests.length}. С оценками {direction.quests.filter(quest => quest.rated).length} из {direction.quests.length}.</p>
       : <p>Попробовано: {direction.attempted ?? 0}. Оценено: {direction.rated ?? Math.round(direction.coverage * 2)}.</p>}
@@ -171,8 +175,6 @@ const headlineByConclusion: Record<string, [string, string]> = {
   no_clear_direction: ['Несколько вариантов', 'Пока ни одно направление явно не выделяется.'],
 }
 
-const fmtScore = (score: number) => score.toFixed(1).replace('.', ',')
-
 type SurveyPanelProps = {
   profile: Profile
   state?: QuestionnaireState | null
@@ -222,7 +224,7 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
   openSurvey?: (view: QuestionnaireView) => void
   history?: ReactNode
 }) {
-  const [screen, setScreen] = useState<'home' | 'interests' | 'details' | 'history'>('home')
+  const [screen, setScreen] = useState<'home' | 'interests' | 'details' | 'history' | 'careers'>('home')
   const [selected, setSelected] = useState<{ type: 'trait' | 'career', id: string } | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const previousScreen = useRef({ screen, selected })
@@ -246,15 +248,27 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
   const readiness = profile.practice_readiness
   const next = profile.next_step
   // Rank the presentation of existing traits without changing their values.
-  const highlighted = [...traits].sort((a, b) => {
-    const important = (item: Trait) => Number(!!item.value?.divergent) * 2 + Number((item.value?.game ?? 0) >= 4 || item.questionIds.size > 0 || item.absolute.some(([, answer]) => answer.value >= 4))
-    return important(b) - important(a) || (b.value?.value ?? 0) - (a.value?.value ?? 0)
-  }).slice(0, 5)
+  const highlighted = profile.highlighted_traits
+    ? profile.highlighted_traits.flatMap(name => traits.find(item => item.name === name) ?? []).slice(0, 5)
+    : traits.filter(item => (item.value?.game == null || item.value.game >= 4) &&
+      ((item.value?.game ?? 0) >= 4 || (item.value?.questionnaire ?? 0) >= 4 ||
+      item.questionIds.size >= 2 || item.absolute.some(([, answer]) => answer.value >= 4))).slice(0, 5)
   const back = () => { setSelected(null); setScreen('home') }
   const traitButton = (item: Trait) => <button className="phone-tag career-chip" type="button" key={item.name} onClick={() => {
     setScreen('interests')
     setSelected({ type: 'trait', id: item.name })
   }}>{labels[item.name]}</button>
+  const careerButton = (item: Profile['careers'][number]) => {
+    const status = item.preliminary ? 'Первые впечатления' : 'Стоит попробовать'
+    const basis = basisLabels[item.basis ?? ''] ?? item.tasks
+    const priority = item.priority ? priorityLabels[item.priority] : ''
+    return <button className="phone-quest career-profession" type="button" key={item.code}
+      aria-label={`${item.title} ${status}. ${basis} ${priority}`} onClick={() => setSelected({ type: 'career', id: item.code })}>
+      <span className="phone-quest-icon"><PhoneIcon name="contacts" /></span>
+      <span className="phone-quest-copy"><strong>{item.title}</strong>{priority && <small>{priority}</small>}<small>{status}</small><span>{basis}</span></span>
+      <span aria-hidden="true">›</span>
+    </button>
+  }
 
   return <div className="career-profile" ref={container} tabIndex={-1}>
     {card ? <CareerCard card={card} back={back} />
@@ -266,6 +280,11 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
           <h4>{group.title}</h4>
           {group.traits.length ? <div className="phone-actions career-actions">{group.traits.map(traitButton)}</div> : <p>Пока нет наблюдений.</p>}
         </section>)}
+      </section>
+      : screen === 'careers' ? <section className="phone-card career-panel">
+        <button className="phone-back career-back" type="button" onClick={back}>‹ К профилю</button>
+        <h3>Все профессии</h3>
+        <div className="career-professions">{profile.careers.map(careerButton)}</div>
       </section>
       : screen === 'history' ? <section className="career-detail-screen">
         <button className="phone-back career-back" type="button" onClick={back}>‹ К профилю</button>
@@ -282,10 +301,18 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
       </section> : <>
       <section className="phone-card career-panel career-hero">
         <h3>Твой карьерный ориентир</h3>
-        {leaders.length ? <ul className="career-leaders">{leaders.map(direction => <li key={direction.code}>{direction.title}</li>)}</ul>
+        {profile.orientation ? <strong className="career-headline">{profile.orientation.title}</strong>
+          : leaders.length ? <ul className="career-leaders">{leaders.map(direction => <li key={direction.code}>{direction.title}</li>)}</ul>
           : <strong className="career-headline">{headline}</strong>}
-        <p>{leaders.length ? (leadActivities.length ? `В заданиях тебе понравилось ${leadActivities.join(', ')}.` : 'Результат по твоим впечатлениям от заданий.')
+        <p>{profile.orientation ? profile.orientation.explanation : leaders.length ? (leadActivities.length ? `В заданиях тебе понравилось ${leadActivities.join(', ')}.` : 'Результат по твоим впечатлениям от заданий.')
           : profile.conclusion === 'empty' && !!readiness?.completed_quests ? 'У тебя уже есть опыт. Отметь впечатления от заданий или пройди опрос.' : summary}</p>
+        {!!profile.orientation?.additional_directions.length && <p>Также могут заинтересовать: {profile.directions.filter(d => profile.orientation?.additional_directions.includes(d.code)).map(d => d.title).join(', ')}.</p>}
+        {profile.orientation?.kind === 'none' && readiness && readiness.total_quests > 0 && readiness.completed_quests === readiness.total_quests && readiness.rated_quests === 0 && <div className="phone-actions career-actions">
+          {history && <button type="button" onClick={() => setScreen('history')}>Оценить выполненные задания</button>}
+          {openSurvey && <button type="button" onClick={() => openSurvey(survey?.status === 'in_progress' ? 'continue' : profile.survey_available ? 'retake' : 'overview')}>
+            {survey?.status === 'in_progress' ? 'Продолжить опрос' : profile.survey_available ? 'Пройти опрос заново' : 'Пройти опрос'}
+          </button>}
+        </div>}
         {readiness && <div className="career-quest-progress">
           <label><span>Задания</span><strong>{readiness.completed_quests} из {readiness.total_quests}</strong>
             <progress aria-label="Завершённые задания" max={Math.max(1, readiness.total_quests)} value={readiness.completed_quests} />
@@ -298,27 +325,20 @@ export function CareerProfile({ profile, openQuest, survey, surveyError, retrySu
       <section className="phone-card career-panel">
         <div className="career-card-top"><h3>Интересы на практике</h3>{readiness?.ready === false && <span className="phone-tag career-badge">Предварительно</span>}</div>
         <ul className="career-bars">{profile.directions.map(direction => <li key={direction.code}>
-          <div><strong>{direction.title}</strong><span>{direction.score === null ? 'Нет оценок' : `${fmtScore(direction.score)} / 5`}</span></div>
-          {direction.score === null ? <span className="career-no-score" aria-hidden="true" /> : <progress max={5} value={direction.score} aria-label={`Практика: ${direction.title}`} />}
+          <div><strong>{direction.title}</strong><span>{directionScore(direction)}</span></div>
+          {!showDirectionScore(direction) ? <span className="career-no-score" aria-hidden="true" /> : <progress max={5} value={direction.score ?? 0} aria-label={`Практика: ${direction.title}`} />}
         </li>)}</ul>
       </section>
       <section className="phone-card career-panel">
         <h3>Твои интересы</h3>
-        {highlighted.length ? <div className="phone-actions career-actions">{highlighted.map(traitButton)}</div> : <p>Появятся после первых ответов или оценок.</p>}
+        {highlighted.length ? <div className="phone-actions career-actions">{highlighted.map(traitButton)}</div> : <p>Пока не выделились занятия, которые особенно тебе понравились.</p>}
         {!!traits.length && <button className="phone-back career-link" type="button" onClick={() => setScreen('interests')}>Все интересы →</button>}
       </section>
       <section className="phone-card career-panel">
         <h3>Профессии для знакомства</h3>
-        {profile.careers.length ? <div className="career-professions">{profile.careers.map(item => {
-          const status = item.preliminary ? 'Первые впечатления' : 'Стоит попробовать'
-          const basis = basisLabels[item.basis ?? ''] ?? item.tasks
-          return <button className="phone-quest career-profession" type="button" key={item.code}
-            aria-label={`${item.title} ${status}. ${basis}`} onClick={() => setSelected({ type: 'career', id: item.code })}>
-            <span className="phone-quest-icon"><PhoneIcon name="contacts" /></span>
-            <span className="phone-quest-copy"><strong>{item.title}</strong><small>{status}</small><span>{basis}</span></span>
-            <span aria-hidden="true">›</span>
-          </button>
-        })}</div> : <p>Появятся по мере знакомства с заданиями и опросом.</p>}
+        {profile.careers.length ? <div className="career-professions">{profile.careers.slice(0, 3).map(careerButton)}</div> : <p>Появятся по мере знакомства с заданиями и опросом.</p>}
+        {profile.careers.length > 3 && profile.careers[2]?.rank_group !== undefined && profile.careers[2].rank_group === profile.careers[3]?.rank_group && <p>Среди остальных вариантов есть равнозначные.</p>}
+        {profile.careers.length > 3 && <button className="phone-back career-link" type="button" onClick={() => setScreen('careers')}>Все профессии →</button>}
       </section>
       {next && <section className="phone-card career-panel career-next">
         <div className="career-next-heading"><span className="phone-quest-icon"><PhoneIcon name="map" /></span>
